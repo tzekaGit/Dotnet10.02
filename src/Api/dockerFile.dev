@@ -1,0 +1,37 @@
+﻿FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+
+WORKDIR /app
+COPY ["Dotnet10.slnx", "./"]
+
+# Copy solution-level build files
+COPY ["Directory.Build.props", "./"]
+COPY ["Directory.Packages.props", "./"]
+COPY ["global.json", "./"]
+
+
+# Copy csproj files FIRST (for layer caching)
+COPY ["src/Api/Api.csproj", "src/Api/"]
+COPY ["src/Application/Application.csproj", "src/Application/"]
+COPY ["src/DataAccess/DataAccess.csproj", "src/DataAccess/"]
+COPY ["src/ServiceDefaults/ServiceDefaults.csproj", "src/ServiceDefaults/"]
+COPY ["src/Domain/Domain.csproj", "src/Domain/"]
+COPY ["src/Security/Security.csproj", "src/Security/"]
+
+# Restore
+RUN dotnet restore "src/Api/Api.csproj"
+
+# Copy the rest of the source
+COPY . .
+
+# 4. MOVE to the project directory where Program.cs lives
+# Since you copied from the root, the path is now /app/src/Api
+WORKDIR "/app/src/Api"
+
+# 5. Run Publish (pointing to the local csproj)
+RUN dotnet publish "Api.csproj" -c Release -o /app/publish /p:UseAppHost=false
+
+# Stage 2: Runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+WORKDIR /app
+COPY --from=build /app/publish .
+ENTRYPOINT ["dotnet", "Dotnet10.Api.dll"]

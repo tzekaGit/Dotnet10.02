@@ -1,0 +1,21 @@
+﻿@page
+@using WebApp.Pages
+@model WeatherForecastModel
+@{
+    ViewData["Title"] = "Weather Forecast";
+}
+<h1>@ViewData["Title"]</h1>
+
+<button type="submit" id="weatherCast">Weather Cast</button>
+<div>
+    @{
+        if (Model.WeatherForecastList != null && Model.WeatherForecastList.Any())
+        {
+            foreach (var itm in Model.WeatherForecastList)
+            {
+                <div>{@itm.Date}, {@itm.TemperatureF}, {@itm.TemperatureC},{@itm.Summary}</div>
+            }
+        }
+
+    }
+</div>
