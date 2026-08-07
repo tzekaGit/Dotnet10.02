@@ -6,12 +6,12 @@
     "version": "1.0.0"
   },
   "paths": {
-    "/api/Configurations/configurations": {
+    "/api/AppConfiguration/configurations": {
       "get": {
         "tags": [
-          "Configurations"
+          "AppConfiguration"
         ],
-        "operationId": "GetApiConfigurationsConfigurations",
+        "operationId": "GetApiAppConfigurationConfigurations",
         "parameters": [
           {
             "name": "Code",
@@ -57,12 +57,12 @@
         }
       }
     },
-    "/api/Configurations/appConfigurations": {
+    "/api/AppConfiguration/appConfigurations": {
       "get": {
         "tags": [
-          "Configurations"
+          "AppConfiguration"
         ],
-        "operationId": "GetApiConfigurationsAppConfigurations",
+        "operationId": "GetApiAppConfigurationAppConfigurations",
         "parameters": [
           {
             "name": "VersionCode",
@@ -642,11 +642,11 @@
         ],
         "operationId": "RegisterUser",
         "requestBody": {
-          "x-name": "user",
+          "x-name": "request",
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UserDto"
+                "$ref": "#/components/schemas/NewUserRequest"
               }
             }
           },
@@ -1088,24 +1088,20 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "id": {
-            "type": "string",
-            "format": "guid"
-          },
+          "user": {
+            "$ref": "#/components/schemas/NewUserRequest"
+          }
+        }
+      },
+      "NewUserRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
           "userName": {
             "type": "string"
           },
-          "normalizedUserName": {
-            "type": "string",
-            "nullable": true
-          },
           "email": {
-            "type": "string",
-            "nullable": true
-          },
-          "normalizedEmail": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "emailConfirmed": {
             "type": "boolean"
@@ -1113,13 +1109,8 @@
           "password": {
             "type": "string"
           },
-          "securityStamp": {
-            "type": "string",
-            "nullable": true
-          },
-          "concurrencyStamp": {
-            "type": "string",
-            "nullable": true
+          "confirmedPassword": {
+            "type": "string"
           },
           "phoneNumber": {
             "type": "string",
@@ -1127,21 +1118,6 @@
           },
           "phoneNumberConfirmed": {
             "type": "boolean"
-          },
-          "twoFactorEnabled": {
-            "type": "boolean"
-          },
-          "lockoutEnd": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          },
-          "lockoutEnabled": {
-            "type": "boolean"
-          },
-          "accessFailedCount": {
-            "type": "integer",
-            "format": "int32"
           }
         }
       },
@@ -1240,106 +1216,6 @@
             "nullable": true
           }
         }
-      },
-      "UserDto": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/BaseGuidEntity"
-          },
-          {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "userName": {
-                "type": "string"
-              },
-              "normalizedUserName": {
-                "type": "string",
-                "nullable": true
-              },
-              "email": {
-                "type": "string",
-                "nullable": true
-              },
-              "normalizedEmail": {
-                "type": "string",
-                "nullable": true
-              },
-              "password": {
-                "type": "string"
-              },
-              "emailConfirmed": {
-                "type": "boolean"
-              },
-              "securityStamp": {
-                "type": "string",
-                "nullable": true
-              },
-              "concurrencyStamp": {
-                "type": "string",
-                "nullable": true
-              },
-              "phoneNumber": {
-                "type": "string",
-                "nullable": true
-              },
-              "phoneNumberConfirmed": {
-                "type": "boolean"
-              },
-              "twoFactorEnabled": {
-                "type": "boolean"
-              },
-              "lockoutEnd": {
-                "type": "string",
-                "format": "date-time",
-                "nullable": true
-              },
-              "lockoutEnabled": {
-                "type": "boolean"
-              },
-              "accessFailedCount": {
-                "type": "integer",
-                "format": "int32"
-              }
-            }
-          }
-        ]
-      },
-      "BaseGuidEntity": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/BaseEntity"
-          },
-          {
-            "type": "object",
-            "x-abstract": true,
-            "additionalProperties": false,
-            "properties": {
-              "id": {
-                "type": "string",
-                "format": "guid"
-              }
-            }
-          }
-        ]
-      },
-      "BaseEntity": {
-        "type": "object",
-        "x-abstract": true,
-        "additionalProperties": false,
-        "properties": {
-          "domainEvents": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/BaseEvent"
-            }
-          }
-        }
-      },
-      "BaseEvent": {
-        "type": "object",
-        "x-abstract": true,
-        "additionalProperties": false
       },
       "ResultOfIEnumerableOfWeatherForecast": {
         "allOf": [

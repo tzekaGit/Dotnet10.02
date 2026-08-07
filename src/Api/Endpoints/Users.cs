@@ -4,11 +4,13 @@ using Dotnet10.Application.Commands.Login;
 using Dotnet10.Application.Commands.Update;
 using Dotnet10.Application.Common.Models;
 using Dotnet10.Application.Common.Models.BriefDto;
-using Dotnet10.Application.Common.Models.DtoModels;
-using Dotnet10.Application.Common.Models.RequestModels;
 using Dotnet10.Application.Queries.GetTodoItemsWithPagination;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using LoginRequest = Dotnet10.Application.Common.Models.RequestModels.LoginRequest;
+using NewUserRequest = Dotnet10.Application.Common.Models.RequestModels.NewUserRequest;
+
 
 namespace Dotnet10.Api.Endpoints;
 
@@ -69,15 +71,16 @@ public class Users : EndpointGroupBase
         return TypedResults.NoContent();
     }
 
+    [EnableRateLimiting("LoginPolicy")]
     public async Task<IResult> LoginUser(ISender sender, [FromBody] LoginRequest request)
     {
         var result = await sender.Send(new LoginUserCommand(request));
         return TypedResults.Ok(result);
     }
 
-    public async Task<IResult> RegisterUser(ISender sender, UserDto user)
+    public async Task<IResult> RegisterUser(ISender sender, [FromBody] NewUserRequest request)
     {
-        var result = await sender.Send(new RegisterUserCommand(user));
+        var result = await sender.Send(new RegisterUserCommand(request));
 
         return TypedResults.Ok(result);
     }

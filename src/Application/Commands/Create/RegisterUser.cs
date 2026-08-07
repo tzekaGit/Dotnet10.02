@@ -2,14 +2,14 @@
 using Dotnet10.Application.Common.Extensions;
 using Dotnet10.Application.Common.Interfaces;
 using Dotnet10.Application.Common.Models;
-using Dotnet10.Application.Common.Models.DtoModels;
+using Dotnet10.Application.Common.Models.RequestModels;
 using Dotnet10.Domain.Entities;
 using Dotnet10.Domain.Events;
 
 namespace Dotnet10.Application.Commands.Create;
 
 public sealed record RegistrationResult(Result result);
-public sealed record RegisterUserCommand(UserDto user) : IRequest<RegistrationResult>;
+public sealed record RegisterUserCommand(NewUserRequest newUser) : IRequest<RegistrationResult>;
 
 public sealed class RegisterUserCommandHandler : IRequestHandler<RegisterUserCommand, RegistrationResult>
 {
@@ -24,20 +24,26 @@ public sealed class RegisterUserCommandHandler : IRequestHandler<RegisterUserCom
     public async Task<RegistrationResult> Handle(RegisterUserCommand request, CancellationToken cancellationToken)
     {
         var entity = await _context.Users
-                                    .SingleOrDefaultAsync(u =>
-                                    (u.UserName == request.user.UserName
-                                     || u.Email == request.user.Email
-                                    ),
+                                   .SingleOrDefaultAsync(u =>
+                                    (u.UserName == request.newUser.UserName || u.Email == request.newUser.Email),
                                     cancellationToken);
 
-        GuardExtension.Found(request.user.UserName, entity);
+        GuardExtension.Found(request.newUser.UserName, entity);
 
         entity = new User
         {
             Id = Guid.NewGuid(),
-            UserName = request.user.UserName,
-            Email = request.user.Email,
-            PasswordHash = _hasher.Hash(request.user.Password)
+            UserName = request.newUser.UserName,
+            NormalizedUserName = request.newUser.UserName.ToUpperInvariant(),
+            Email = request.newUser.Email,
+            NormalizedEmail = request.newUser.Email.ToUpperInvariant(),
+            PasswordHash = _hasher.Hash(request.newUser.Password),
+            SecurityStamp = Guid.NewGuid().ToString(),
+            ConcurrencyStamp = Guid.NewGuid().ToString(),
+            PhoneNumber = request.newUser.PhoneNumber,
+            LockoutEnd = null,
+            LockoutEnabled = true,
+            AccessFailedCount = 0
         };
 
         await _context.Users.AddAsync(entity);

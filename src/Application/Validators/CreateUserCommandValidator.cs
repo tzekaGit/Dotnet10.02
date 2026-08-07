@@ -6,8 +6,8 @@ public class CreateUserCommandValidator : AbstractValidator<CreateUserCommand>
 {
     public CreateUserCommandValidator()
     {
-        RuleFor(v => v.UserName)
-            .MaximumLength(200)
-            .NotEmpty();
+        RuleFor(v => v.user.UserName)
+                      .MaximumLength(200)
+                      .NotEmpty();
     }
 }

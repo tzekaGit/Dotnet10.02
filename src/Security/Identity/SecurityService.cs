@@ -1,9 +1,6 @@
-using Dotnet10.Application.Commands.Create;
 using Dotnet10.Application.Common.Interfaces;
-using Dotnet10.Domain.Entities;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Identity;
 
 namespace Dotnet10.Security.Identity;
 
@@ -29,21 +26,8 @@ public class SecurityService : ISecurityService
     public async Task<string?> GetUserNameAsync(Guid userId)
     {
         var user = _context.Users.SingleOrDefault(usr => usr.Id == userId);
-
         return user?.UserName;
     }
-
-    public async Task<Guid> CreateUserAsync(User user)
-    {
-        var command = new CreateUserCommand
-        {
-            Id = user.Id,
-            UserName = user.UserName,
-        };
-        var result = await _sender.Send(command);
-        return user.Id;
-    }
-
 
     //public async Task<bool> IsInRoleAsync(string userId, string role)
     //{

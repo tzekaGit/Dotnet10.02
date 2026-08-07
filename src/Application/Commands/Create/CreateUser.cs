@@ -1,27 +1,12 @@
 ﻿using Dotnet10.Application.Common.Interfaces;
+using Dotnet10.Application.Common.Models.RequestModels;
 using Dotnet10.Domain.Entities;
 using Dotnet10.Domain.Events;
 
 namespace Dotnet10.Application.Commands.Create;
 
-public record CreateUserCommand : IRequest<string>
-{
-    public Guid Id { get; set; }
-    public string UserName { get; set; } = string.Empty;
-    public string? NormalizedUserName { get; set; }
-    public string? Email { get; set; }
-    public string? NormalizedEmail { get; set; }
-    public bool EmailConfirmed { get; set; }
-    public string Password { get; set; } = string.Empty;
-    public string? SecurityStamp { get; set; }
-    public string? ConcurrencyStamp { get; set; }
-    public string? PhoneNumber { get; set; }
-    public bool PhoneNumberConfirmed { get; set; }
-    public bool TwoFactorEnabled { get; set; }
-    public DateTimeOffset? LockoutEnd { get; set; }
-    public bool LockoutEnabled { get; set; }
-    public int AccessFailedCount { get; set; }
-}
+public record CreateUserCommand(NewUserRequest user) : IRequest<string>;
+
 
 public class CreateUserCommandHandler : IRequestHandler<CreateUserCommand, string>
 {
@@ -37,21 +22,21 @@ public class CreateUserCommandHandler : IRequestHandler<CreateUserCommand, strin
     {
         var entity = new User
         {
-            Id = request.Id,
-            UserName = request.UserName,
-            NormalizedUserName = request.NormalizedUserName,
-            Email = request.Email,
-            NormalizedEmail = request.NormalizedEmail,
-            EmailConfirmed = request.EmailConfirmed,
-            PasswordHash = _hasher.Hash(request.Password),
-            SecurityStamp = request.SecurityStamp,
-            ConcurrencyStamp = request.ConcurrencyStamp,
-            PhoneNumber = request.PhoneNumber,
-            PhoneNumberConfirmed = request.PhoneNumberConfirmed,
-            TwoFactorEnabled = request.TwoFactorEnabled,
-            LockoutEnd = request.LockoutEnd,
-            LockoutEnabled = request.LockoutEnabled,
-            AccessFailedCount = request.AccessFailedCount,
+            Id = Guid.NewGuid(),
+            UserName = request.user.UserName,
+            NormalizedUserName = request.user.UserName?.ToUpperInvariant(),
+            Email = request.user.Email,
+            NormalizedEmail = request.user.Email?.ToUpperInvariant(),
+            EmailConfirmed = request.user.EmailConfirmed,
+            PasswordHash = _hasher.Hash(request.user.Password),
+            SecurityStamp = Guid.NewGuid().ToString(),
+            ConcurrencyStamp = Guid.NewGuid().ToString(),
+            PhoneNumber = request.user.PhoneNumber,
+            PhoneNumberConfirmed = request.user.PhoneNumberConfirmed,
+            TwoFactorEnabled = false,
+            LockoutEnd = null,
+            LockoutEnabled = true,
+            AccessFailedCount = 0,
         };
 
         entity.AddDomainEvent(new UserCreatedEvent(entity));

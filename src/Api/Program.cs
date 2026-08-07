@@ -1,3 +1,4 @@
+using System.Threading.RateLimiting;
 using Dotnet10.Api;
 using Dotnet10.Application;
 using Dotnet10.Application.Common.Configuration;
@@ -5,6 +6,7 @@ using Dotnet10.Application.Common.Interfaces;
 using Dotnet10.DataAccess;
 using Dotnet10.Security;
 using Dotnet10.ServiceDefaults;
+using Microsoft.AspNetCore.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -22,6 +24,18 @@ var settings = new AppSettings(typeof(IConfig).Assembly
                                               .Where(t => typeof(IConfig).IsAssignableFrom(t) && t is { IsClass: true, IsAbstract: false })
                                               .Select(t => (IConfig)Activator.CreateInstance(t)!)
                                               .ToList());
+
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.AddFixedWindowLimiter("LoginPolicy", opt =>
+    {
+        opt.PermitLimit = 5;                        // Max 5 attempts
+        opt.Window = TimeSpan.FromMinutes(1);        // Per 1 minute window
+        opt.QueueLimit = 0;
+        opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+    });
+});
 
 builder.Services.AddDistributedCache(settings);
 
