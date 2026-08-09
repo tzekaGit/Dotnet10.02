@@ -3,8 +3,7 @@ using Dotnet10.Application.Common.Models.RequestModels;
 
 namespace Dotnet10.Application.Commands.Login;
 
-public sealed record AuthenticationResult(string AccessToken, DateTime ExpiresAt);
-
+public sealed record AuthenticationResult(string AccessToken, DateTime ExpiresAt, IReadOnlyList<string> Roles, IReadOnlyList<string> Scopes);
 public sealed record LoginUserCommand(LoginRequest LoginRequest) : IRequest<AuthenticationResult>;
 
 public sealed class LoginUserCommandHandler : IRequestHandler<LoginUserCommand, AuthenticationResult>
@@ -81,6 +80,9 @@ public sealed class LoginUserCommandHandler : IRequestHandler<LoginUserCommand, 
                                        .Where(rl => roles.Select(r => r.Id).Contains(rl.RoleId))
                                        .ToListAsync(cancellationToken);
 
-        return _tokenService.CreateToken(user, roleClaims);
+
+        var roleNames = user.Roles.Select(r => r.Name).ToList();
+        var scopeValues = roleClaims.Where(c => c.ClaimType == "scope").Select(c => c.ClaimValue!).Distinct().ToList();
+        return _tokenService.CreateToken(user, roleClaims) with { Roles = roleNames, Scopes = scopeValues };
     }
 }

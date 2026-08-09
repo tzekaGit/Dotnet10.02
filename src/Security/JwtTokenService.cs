@@ -9,8 +9,6 @@ using sysJwt = System.IdentityModel.Tokens.Jwt;
 
 namespace Dotnet10.Security;
 
-public sealed record AuthenticationResult(string AccessToken, DateTime ExpiresAt);
-
 public sealed class JwtTokenService : ITokenService
 {
     private readonly JwtSettings _settings;
@@ -29,17 +27,17 @@ public sealed class JwtTokenService : ITokenService
         };
 
         var scopes = roleClaims
-                    .Where(c => c.ClaimType == "scope")
-                    .Select(c => c.ClaimValue)
+                    .Where(c => c.ClaimType == "scope" && c.ClaimValue != null)
+                    .Select(c => c.ClaimValue!)
                     .Distinct()
                     .ToList();
 
-        if (user.Roles != null && user.Roles.Any())
-            claims.AddRange(user.Roles.Select(r => new Claim(ClaimTypes.Role, r.Name)));
+        var roleNames = user.Roles?.Select(r => r.Name).ToList() ?? new List<string>();
+        if (roleNames.Any())
+            claims.AddRange(roleNames.Select(r => new Claim(ClaimTypes.Role, r)));
 
-        if (scopes != null && scopes.Any())
-            claims.AddRange(scopes.Select(s => new Claim("scope", s ?? "")));
-
+        if (scopes.Any())
+            claims.AddRange(scopes.Select(s => new Claim("scope", s)));
 
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_settings.Secret));
         var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
@@ -53,8 +51,6 @@ public sealed class JwtTokenService : ITokenService
             expires: expires,
             signingCredentials: creds);
 
-        return new loginUser.AuthenticationResult(new sysJwt.JwtSecurityTokenHandler().WriteToken(token), expires);
+        return new loginUser.AuthenticationResult(new sysJwt.JwtSecurityTokenHandler().WriteToken(token), expires, roleNames, scopes);
     }
-
-
 }

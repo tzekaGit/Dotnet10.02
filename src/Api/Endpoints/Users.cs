@@ -5,6 +5,7 @@ using Dotnet10.Application.Commands.Update;
 using Dotnet10.Application.Common.Models;
 using Dotnet10.Application.Common.Models.BriefDto;
 using Dotnet10.Application.Queries.GetTodoItemsWithPagination;
+using Dotnet10.Domain.Constants;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -16,13 +17,13 @@ public class Users : EndpointGroupBase
     public override void Map(RouteGroupBuilder groupBuilder)
     {
         groupBuilder.MapGet(GetUsersWithPagination)
-                    .RequireAuthorization()
+                    .RequireAuthorization(Policies.ViewUsers)
                     .ValidateRequest<GetUsersWithPaginationQuery>();
 
-        groupBuilder.MapPost(CreateUser, "Create").RequireAuthorization();
-        groupBuilder.MapPut(UpdateUser, "Update/{id}").RequireAuthorization();
+        groupBuilder.MapPost(CreateUser, "Create").RequireAuthorization(Policies.ManageUsers);
+        groupBuilder.MapPut(UpdateUser, "Update/{id}").RequireAuthorization(Policies.ManageUsers);
         groupBuilder.MapPut(UpdateUserDetail, "UpdateDetail/{id}").RequireAuthorization();
-        groupBuilder.MapDelete(DeleteUser, "Delete/{id}").RequireAuthorization();
+        groupBuilder.MapDelete(DeleteUser, "Delete/{id}").RequireAuthorization(Policies.ManageUsers);
         groupBuilder.MapPost(LoginUser, "Login");
         groupBuilder.MapPost(RegisterUser, "Register");
     }

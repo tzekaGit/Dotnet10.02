@@ -1,5 +1,6 @@
 ﻿using System.Text;
 using Dotnet10.Application.Common.Interfaces;
+using Dotnet10.Domain.Constants;
 using Dotnet10.Domain.Enums;
 using Dotnet10.Security.Identity;
 using Microsoft.AspNetCore.Authentication;
@@ -30,13 +31,13 @@ public static class DependencyInjection
         builder.Services.AddTransient<ICredentialVerifier<BasicCredential>, BasicCredentialVerifier>();
 
 
-        builder.Services.AddAuthorization(static options =>
-                 options.AddPolicy("AdninPolicy", policy =>
-                 {
-                     policy.RequireRole("Administrator");
-                     policy.RequireClaim("scope", "read");
-                     policy.RequireClaim("scope", "write");
-                 }));
+        builder.Services.AddAuthorization(options =>
+        {
+            options.AddPolicy(Policies.CanPurge, policy => policy.RequireRole(Roles.Administrator)); // deliberately role-only, no scope exists for this yet
+            options.AddPolicy(Policies.ViewUsers, p => p.RequireClaim("scope", "users:read"));
+            options.AddPolicy(Policies.ManageUsers, p => p.RequireClaim("scope", "users:write"));
+            options.AddPolicy(Policies.DeleteUsers, p => p.RequireClaim("scope", "users:delete"));
+        });
 
         var authMode = builder.Configuration.GetValue<AuthMode>("Authentication:Mode");
 
