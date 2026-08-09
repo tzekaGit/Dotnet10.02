@@ -4,8 +4,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <RootNamespace>Dotnet10.Api</RootNamespace>
-    <AssemblyName>Dotnet10.Api</AssemblyName>
+    <RootNamespace>Dotnet102.Api</RootNamespace>
+    <AssemblyName>Dotnet102.Api</AssemblyName>
     <OutputType>Exe</OutputType>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
@@ -41,6 +41,7 @@
 
   <ItemGroup>
     <Folder Include="Services\" />
+    <Folder Include="wwwroot\api\" />
   </ItemGroup>
 
 

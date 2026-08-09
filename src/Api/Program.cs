@@ -64,6 +64,19 @@ if (!app.Environment.IsProduction())
     {
         settings.Path = "/api";
         settings.DocumentPath = "/api/specification.json";
+
+    });
+
+    app.Use(async (context, next) =>
+    {
+        var path = context.Request.Path.Value?.ToLowerInvariant() ?? string.Empty;
+        if (path.Contains("swagger") || path.Contains("openapi") || path.EndsWith(".json"))
+        {
+            context.Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
+            context.Response.Headers.Pragma = "no-cache";
+            context.Response.Headers.Expires = "0";
+        }
+        await next();
     });
 }
 var configuration = new ConfigurationBuilder()

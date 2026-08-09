@@ -4,7 +4,7 @@ namespace Dotnet10.Application.Common.Models.BriefDto;
 
 public class UserBriefDto
 {
-    public int Id { get; init; }
+    public Guid Id { get; init; }
 
     public string UserName { get; init; } = string.Empty;
 

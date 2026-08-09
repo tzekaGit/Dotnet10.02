@@ -5,11 +5,7 @@ namespace Dotnet10.Application.Commands.Login;
 
 public sealed record AuthenticationResult(string AccessToken, DateTime ExpiresAt);
 
-public sealed record LoginUserCommand(LoginRequest LoginRequest) : IRequest<AuthenticationResult>
-{
-    public string Email => LoginRequest.Email;
-    public string Password => LoginRequest.Password;
-}
+public sealed record LoginUserCommand(LoginRequest LoginRequest) : IRequest<AuthenticationResult>;
 
 public sealed class LoginUserCommandHandler : IRequestHandler<LoginUserCommand, AuthenticationResult>
 {
@@ -35,7 +31,7 @@ public sealed class LoginUserCommandHandler : IRequestHandler<LoginUserCommand, 
     {
         var user = await _context.Users
                                  .Include(u => u.Roles)
-                                 .SingleOrDefaultAsync(u => u.Email == request.Email, cancellationToken);
+                                 .SingleOrDefaultAsync(u => u.Email == request.LoginRequest.Email, cancellationToken);
 
         if (user is null)
         {
@@ -50,7 +46,7 @@ public sealed class LoginUserCommandHandler : IRequestHandler<LoginUserCommand, 
         }
 
         // 2. Validate Password
-        bool isPasswordValid = _passwordHasher.Verify(user.PasswordHash, request.Password);
+        bool isPasswordValid = _passwordHasher.Verify(user.PasswordHash, request.LoginRequest.Password);
 
         if (!isPasswordValid)
         {

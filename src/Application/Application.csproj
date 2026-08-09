@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <Compile Remove="Common\Behaviours\UnhandledExceptionBehaviour.cs" />
+    <Compile Remove="Common\Models\DtoModels\UserDto.cs" />
   </ItemGroup>
 
   <ItemGroup>
