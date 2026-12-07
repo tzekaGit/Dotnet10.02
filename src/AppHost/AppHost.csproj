@@ -1,6 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
-  <Sdk Name="Aspire.AppHost.Sdk" Version="13.0.0" />
+  <Sdk Name="Aspire.AppHost.Sdk" Version="13.6.5" />
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -11,8 +11,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-
-
+    <!-- Pins for vulnerable transitive deps of Aspire.Hosting; remove once Aspire ships fixed versions -->
+    <PackageReference Include="MessagePack" />
+    <PackageReference Include="SSH.NET" />
   </ItemGroup>
 
   <ItemGroup>
