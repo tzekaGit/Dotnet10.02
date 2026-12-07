@@ -51,6 +51,8 @@ public static class DependencyInjection
             case AuthMode.Bearer:
                 var bearerTokenMode = builder.Configuration.GetValue<BearerTokenMode>("Authentication:TokenMode");
                 builder.Services.Configure<JwtSettings>(builder.Configuration.GetSection("Authentication:JwtSettings"));
+                // Validate eagerly so a missing/weak secret stops the app at startup, not on the first request.
+                var jwtSecret = bearerTokenMode == BearerTokenMode.SharedJwt ? GetJwtSecret(builder) : string.Empty;
 
                 builder.Services.AddAuthentication(options =>
                 {
@@ -71,7 +73,7 @@ public static class DependencyInjection
                                 //comming from appSettings.Json
                                 ValidIssuer = builder.Configuration["Authentication:JwtSettings:Issuer"],
                                 ValidAudience = builder.Configuration["Authentication:JwtSettings:Audience"],
-                                IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(GetJwtSecret(builder)))
+                                IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret))
                             };
                             break;
 
