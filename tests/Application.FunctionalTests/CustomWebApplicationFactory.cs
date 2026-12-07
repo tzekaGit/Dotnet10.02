@@ -28,7 +28,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 
         builder
             .UseEnvironment("Testing")
-            .UseSetting($"ConnectionStrings:GRAMOS2022Db-{appEnv}", _connectionString);
+            .UseSetting($"ConnectionStrings:dbConn-{appEnv}", _connectionString);
 
         builder.ConfigureTestServices(services =>
         {

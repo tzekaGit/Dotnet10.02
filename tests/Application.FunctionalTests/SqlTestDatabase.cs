@@ -20,7 +20,7 @@ public class SqlTestDatabase : ITestDatabase
             .AddEnvironmentVariables()
             .Build();
         var appEnv = Environment.GetEnvironmentVariable("API_ENV");
-        var connectionString = configuration.GetConnectionString($"GRAMOS2022Db-{appEnv}");
+        var connectionString = configuration.GetConnectionString($"dbConn-{appEnv}");
 
         Guard.Against.Null(connectionString);
 

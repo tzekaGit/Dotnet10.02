@@ -14,8 +14,8 @@ public static class DependencyInjection
     public static void AddDataInfrastructureServices(this IHostApplicationBuilder builder)
     {
         var appEnv = Environment.GetEnvironmentVariable("API_ENV");
-        var dbConnectionString = builder.Configuration.GetConnectionString($"GRAMOS2022Db-{appEnv}");
-        Guard.Against.Null(dbConnectionString, message: $"DI: Connection string 'GRAMOS2022Db-{appEnv}' not found.");
+        var dbConnectionString = builder.Configuration.GetConnectionString($"dbConn-{appEnv}");
+        Guard.Against.Null(dbConnectionString, message: $"DI: Connection string 'dbConn-{appEnv}' not found.");
 
         builder.Services.AddScoped<ISaveChangesInterceptor, AuditableEntityInterceptor>();
         builder.Services.AddScoped<ISaveChangesInterceptor, DispatchDomainEventsInterceptor>();

@@ -7,8 +7,8 @@ bool useContainers = false;
 if (useContainers)
 {
     var solutionRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
-    dbConnectionString = builder.AddConnectionString($"GRAMOS2022Db-IMG")
-                        ?? throw new Exception($"ASPR: Connection string 'GRAMOS2022Db-IMG' not found.");
+    dbConnectionString = builder.AddConnectionString($"dbConn-IMG")
+                        ?? throw new Exception($"ASPR: Connection string 'dbConn-IMG' not found.");
 
     var apiContainer = builder.AddContainer("api", "api:dev")
         .WithDockerfile(solutionRoot, "src/Api/dockerFile.dev")
@@ -29,14 +29,14 @@ if (useContainers)
 }
 else
 {
-    dbConnectionString = builder.AddConnectionString($"GRAMOS2022Db-{appEnv}")
-                       ?? throw new Exception($"ASPR: Connection string 'GRAMOS2022Db-IMG' not found.");
+    dbConnectionString = builder.AddConnectionString($"dbConn-{appEnv}")
+                       ?? throw new Exception($"ASPR: Connection string 'dbConn-IMG' not found.");
     // NATIVE MODE: Best for daily coding (No image build wait!)
     var apiservice = builder.AddProject<Projects.Api>("api")
                            .WithReference(dbConnectionString)
                            .WaitFor(dbConnectionString);
 
-    builder.AddProject<Projects.BlazorApp>("blazorapp")
+    builder.AddProject<Projects.WebApp>("webapp")
            .WithReference(apiservice.GetEndpoint("http"));
 }
 
