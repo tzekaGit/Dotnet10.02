@@ -5,6 +5,7 @@ using Dotnet10.Domain.Enums;
 using Dotnet10.Security.Identity;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,15 +32,19 @@ public static class DependencyInjection
         builder.Services.AddTransient<ICredentialVerifier<BasicCredential>, BasicCredentialVerifier>();
 
 
+        var authMode = builder.Configuration.GetValue<AuthMode>("Authentication:Mode");
+
         builder.Services.AddAuthorization(options =>
         {
+            // Secure by default: every endpoint requires an authenticated user unless it opts out with AllowAnonymous().
+            if (authMode != AuthMode.None)
+                options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
+
             options.AddPolicy(Policies.CanPurge, policy => policy.RequireRole(Roles.Administrator)); // deliberately role-only, no scope exists for this yet
             options.AddPolicy(Policies.ViewUsers, p => p.RequireClaim("scope", "read"));
             options.AddPolicy(Policies.ManageUsers, p => p.RequireClaim("scope", "write"));
             options.AddPolicy(Policies.DeleteUsers, p => p.RequireClaim("scope", "delete"));
         });
-
-        var authMode = builder.Configuration.GetValue<AuthMode>("Authentication:Mode");
 
         switch (authMode)
         {
@@ -66,7 +71,7 @@ public static class DependencyInjection
                                 //comming from appSettings.Json
                                 ValidIssuer = builder.Configuration["Authentication:JwtSettings:Issuer"],
                                 ValidAudience = builder.Configuration["Authentication:JwtSettings:Audience"],
-                                IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(builder.Configuration["Authentication:JwtSettings:Secret"]!))
+                                IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(GetJwtSecret(builder)))
                             };
                             break;
 
@@ -95,5 +100,20 @@ public static class DependencyInjection
 
         builder.Services.AddAuthorization();
 
+    }
+
+    private static string GetJwtSecret(IHostApplicationBuilder builder)
+    {
+        var secret = builder.Configuration["Authentication:JwtSettings:Secret"];
+
+        if (string.IsNullOrWhiteSpace(secret) || Encoding.UTF8.GetByteCount(secret) < 32)
+            throw new InvalidOperationException(
+                "Authentication:JwtSettings:Secret must be a random value of at least 32 bytes. " +
+                "Set it with 'dotnet user-secrets' or the Authentication__JwtSettings__Secret environment variable.");
+
+        if (!builder.Environment.IsDevelopment() && secret.StartsWith("DEV-ONLY", StringComparison.Ordinal))
+            throw new InvalidOperationException("The development JWT secret must not be used outside the Development environment.");
+
+        return secret;
     }
 }

@@ -35,6 +35,7 @@ builder.Services.AddRateLimiter(options =>
         opt.QueueLimit = 0;
         opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
     });
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 });
 
 builder.Services.AddDistributedCache(settings);
@@ -79,13 +80,9 @@ if (!app.Environment.IsProduction())
         await next();
     });
 }
-var configuration = new ConfigurationBuilder()
-    .AddJsonFile("appsettings.json")
-    .AddEnvironmentVariables()
-    .Build();
+app.Map("/", () => Results.Redirect("/api")).AllowAnonymous();
 
-app.Map("/", () => Results.Redirect("/api"));
-
+app.UseRateLimiter(); // without this, [EnableRateLimiting] attributes are ignored
 app.UseAuthentication();
 app.UseAuthorization();
 

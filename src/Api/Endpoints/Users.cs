@@ -22,10 +22,10 @@ public class Users : EndpointGroupBase
 
         groupBuilder.MapPost(CreateUser, "Create").RequireAuthorization(Policies.ManageUsers);
         groupBuilder.MapPut(UpdateUser, "Update/{id}").RequireAuthorization(Policies.ManageUsers);
-        groupBuilder.MapPut(UpdateUserDetail, "UpdateDetail/{id}").RequireAuthorization();
+        groupBuilder.MapPut(UpdateUserDetail, "UpdateDetail/{id}").RequireAuthorization(Policies.ManageUsers);
         groupBuilder.MapDelete(DeleteUser, "Delete/{id}").RequireAuthorization(Policies.ManageUsers);
-        groupBuilder.MapPost(LoginUser, "Login");
-        groupBuilder.MapPost(RegisterUser, "Register");
+        groupBuilder.MapPost(LoginUser, "Login").AllowAnonymous();
+        groupBuilder.MapPost(RegisterUser, "Register").AllowAnonymous();
     }
 
 

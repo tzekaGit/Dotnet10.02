@@ -13,8 +13,7 @@ public class TodoItems : EndpointGroupBase
     public override void Map(RouteGroupBuilder groupBuilder)
     {
         groupBuilder.MapGet(GetTodoItemsWithPagination)
-                    // .RequireAuthorization("AdninPolicy")
-                    .ValidateRequest<GetTodoItemsWithPaginationQuery>(); // <-- policy name here
+                    .ValidateRequest<GetTodoItemsWithPaginationQuery>();
         groupBuilder.MapPost(CreateTodoItem).RequireAuthorization();
         groupBuilder.MapPut(UpdateTodoItem, "{id}").RequireAuthorization();
 

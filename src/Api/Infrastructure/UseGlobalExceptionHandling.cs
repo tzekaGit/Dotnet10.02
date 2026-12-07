@@ -20,58 +20,26 @@ public static class ExceptionHandlingExtensions
             AllowStatusCode404Response = true,
             ExceptionHandler = async context =>
             {
-                var exception = context.Features
-                    .Get<IExceptionHandlerFeature>()?.Error;
+                var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
+                var isDevelopment = context.RequestServices.GetRequiredService<IHostEnvironment>().IsDevelopment();
 
-                context.Response.ContentType = "application/json";
-
-                int status = 200;
-                var errors = new List<string> { $"An unexpected error occurred, {exception?.Message}" };
-
-                switch (exception)
+                // Only expected, intentionally-worded exceptions expose their message.
+                // Anything else is logged by the framework and returned as a generic 500 outside Development.
+                var (status, description) = exception switch
                 {
-                    case AlreadyExistsException ex:
-                        status = StatusCodes.Status409Conflict;
-                        errors = new List<string> { ex.Message };
-                        break;
+                    AlreadyExistsException ex => (StatusCodes.Status409Conflict, ex.Message),
+                    NotFoundException ex => (StatusCodes.Status404NotFound, ex.Message),
+                    _ => (StatusCodes.Status500InternalServerError,
+                          isDevelopment ? exception?.Message ?? string.Empty : "An unexpected error occurred.")
+                };
 
-                    case NotFoundException ex:
-                        status = StatusCodes.Status404NotFound;
-                        errors = new List<string> { ex.Message };
-                        break;
-                    default:
-                        var message = new List<Message>();
-                        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
-                        message.Add(new Message
-                        {
-                            Description = exception?.Message ?? "",
-                            Type = MessageType.Error
-                        });
-                        var result = new Result<int>
-                        {
-                            Status = (HttpStatusCode)status,
-                            Success = false,
-                            Messages = message
-                        };
-                        await context.Response.WriteAsJsonAsync(result);
-                        break;
-                }
-
-                //context.Response.StatusCode = status;
-                //var message = new List<Message>();
-
-                //message.Add(new Message
-                //{
-                //    Description = "User registration was successfull!",
-                //    Type = MessageType.Error
-                //});
-                //var result = new Result<int>
-                //{
-                //    Status = (HttpStatusCode)status,
-                //    Success = false,
-                //    Messages = message
-                //};
-                //await context.Response.WriteAsJsonAsync(result);
+                context.Response.StatusCode = status;
+                await context.Response.WriteAsJsonAsync(new Result<int>
+                {
+                    Status = (HttpStatusCode)status,
+                    Success = false,
+                    Messages = [new Message { Description = description, Type = MessageType.Error }]
+                });
             }
         });
 
