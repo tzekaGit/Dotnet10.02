@@ -7,19 +7,20 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Remove="Identity\IdentityResultExtensions.cs" />
   </ItemGroup>
 
 
   <ItemGroup>
-	  <PackageReference Include="AutoMapper" />
-	  <PackageReference Include="Microsoft.AspNetCore.Authentication" />
 	  <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="Microsoft.AspNetCore.Diagnostics.EntityFrameworkCore" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
     <PackageReference Include="Microsoft.IdentityModel.Tokens" />
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" />
-    <PackageReference Include="System.Security.Cryptography.Xml" />
 	</ItemGroup>
   
   <ItemGroup>

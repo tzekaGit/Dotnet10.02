@@ -1,6 +1,6 @@
 <Solution>
   <Folder Name="/Api/">
-    <Project Path="src/API/Api.csproj" />
+    <Project Path="src/Api/Api.csproj" />
   </Folder>
   <Folder Name="/Core/">
     <Project Path="src/Application/Application.csproj" />
@@ -15,7 +15,7 @@
     <Project Path="src/ServiceDefaults/ServiceDefaults.csproj" />
   </Folder>
   <Folder Name="/Presentation/">
-    <Project Path="WebApp/WebApp.csproj" />
+    <Project Path="src/Presentation/WebApp/WebApp.csproj" />
   </Folder>
   <Folder Name="/Test/">
     <Project Path="tests/Application.FunctionalTests/Application.FunctionalTests.csproj" />

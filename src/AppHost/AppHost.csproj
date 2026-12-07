@@ -12,15 +12,11 @@
 
   <ItemGroup>
 
-    <PackageReference Include="MessagePack" />
 
-    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" />
-    <PackageReference Include="System.Security.Cryptography.Xml" />  
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\WebApp\WebApp.csproj" />
+    <ProjectReference Include="..\Presentation\WebApp\WebApp.csproj" />
     <ProjectReference Include="..\Api\Api.csproj" />
   </ItemGroup>
 
