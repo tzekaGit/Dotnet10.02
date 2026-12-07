@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [master, "develop/**"]
+  pull_request:
+
+jobs:
+  build-and-unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet restore Dotnet10.02.slnx
+      # Release skips the NSwag post-build step; warnings are errors, so NuGet audit (vulnerable packages) fails the build.
+      - run: dotnet build Dotnet10.02.slnx -c Release --no-restore
+      - run: dotnet test tests/Domain.UnitTests -c Release --no-build
+      - run: dotnet test tests/Application.UnitTests -c Release --no-build
+
+  functional-tests:
+    runs-on: ubuntu-latest
+    # Uses Testcontainers (SQL Server). Remove continue-on-error once this job is consistently green.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test tests/Application.FunctionalTests -c Release

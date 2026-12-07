@@ -7,10 +7,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Remove="CleanArchitectureDbContext.cs" />
-  </ItemGroup>
-
-  <ItemGroup>
     <PackageReference Include="Aspire.Microsoft.EntityFrameworkCore.SqlServer" />
     <PackageReference Include="AutoMapper" />
     <PackageReference Include="MediatR" />

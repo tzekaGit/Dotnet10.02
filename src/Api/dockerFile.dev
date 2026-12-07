@@ -1,7 +1,7 @@
 ﻿FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 
 WORKDIR /app
-COPY ["Dotnet10.slnx", "./"]
+COPY ["Dotnet10.02.slnx", "./"]
 
 # Copy solution-level build files
 COPY ["Directory.Build.props", "./"]
@@ -34,4 +34,4 @@ RUN dotnet publish "Api.csproj" -c Release -o /app/publish /p:UseAppHost=false
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 COPY --from=build /app/publish .
-ENTRYPOINT ["dotnet", "Dotnet10.Api.dll"]
+ENTRYPOINT ["dotnet", "Dotnet102.Api.dll"]

@@ -22,7 +22,7 @@ if (useContainers)
     //var baseUrl = identityUrl?.ToString()?.TrimEnd('/');
     //var tokenEndpoint = baseUrl + "/connect/token";
 
-    builder.AddProject<Projects.WebApp>("blazorapp")
+    builder.AddProject<Projects.WebApp>("webapp")
            .WithReference(apiContainer.GetEndpoint("http"));
     // .WithEnvironment("Auth__TokenEndpoint", $"{apiContainer.GetEndpoint("http")}/connect/token");
 
