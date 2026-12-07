@@ -34,9 +34,9 @@ public static class DependencyInjection
         builder.Services.AddAuthorization(options =>
         {
             options.AddPolicy(Policies.CanPurge, policy => policy.RequireRole(Roles.Administrator)); // deliberately role-only, no scope exists for this yet
-            options.AddPolicy(Policies.ViewUsers, p => p.RequireClaim("scope", "users:read"));
-            options.AddPolicy(Policies.ManageUsers, p => p.RequireClaim("scope", "users:write"));
-            options.AddPolicy(Policies.DeleteUsers, p => p.RequireClaim("scope", "users:delete"));
+            options.AddPolicy(Policies.ViewUsers, p => p.RequireClaim("scope", "read"));
+            options.AddPolicy(Policies.ManageUsers, p => p.RequireClaim("scope", "write"));
+            options.AddPolicy(Policies.DeleteUsers, p => p.RequireClaim("scope", "delete"));
         });
 
         var authMode = builder.Configuration.GetValue<AuthMode>("Authentication:Mode");
