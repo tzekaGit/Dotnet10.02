@@ -15,10 +15,7 @@
     <Project Path="src/ServiceDefaults/ServiceDefaults.csproj" />
   </Folder>
   <Folder Name="/Presentation/">
-    <Project Path="src/ApiClientProxy/ApiClientProxy.csproj" Id="564d919a-c668-4b8a-8ab6-1c0701a7130d" />
-    <Project Path="src/BlazorApp/BlazorApp.csproj" />
-    <Project Path="src/WebApp.Common/WebApp.Common.csproj" Id="63d81ac1-28db-4452-90f1-1f0bc4a8be81" />
-    <Project Path="src/WebApp/WebApp.csproj" />
+    <Project Path="WebApp/WebApp.csproj" />
   </Folder>
   <Folder Name="/Test/">
     <Project Path="tests/Application.FunctionalTests/Application.FunctionalTests.csproj" />
