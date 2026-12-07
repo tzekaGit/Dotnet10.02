@@ -1,3 +1,5 @@
+using Dotnet10.ServiceDefaults;
+
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
