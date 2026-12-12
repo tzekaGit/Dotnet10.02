@@ -1,11 +1,15 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using WebApp.Models;
 
 namespace WebApp.Pages;
 
+public sealed record LoginUserCommand(LoginRequest LoginRequest);
 public class LoginModel(IHttpClientFactory httpClientFactory) : PageModel
 {
     private readonly IHttpClientFactory _httpClientFactory = httpClientFactory;
+    public sealed record LoginCommand(LoginRequest LoginRequest);
+    public sealed record AuthResult(string AccessToken, DateTime ExpiresAt);
 
     [BindProperty]
     public string UserName { get; set; } = string.Empty;
@@ -25,7 +29,9 @@ public class LoginModel(IHttpClientFactory httpClientFactory) : PageModel
             return Page();
         }
 
-        var payload = new LoginRequest { UserName = UserName, Password = Password };
+        var request = new LoginRequest { Email = UserName, Password = Password };
+        var payload = new LoginCommand(request);
+
         var response = await LoginAsync(payload);
         // Validate credentials here, then redirect (PRG pattern)
         if (response != null)
@@ -36,14 +42,10 @@ public class LoginModel(IHttpClientFactory httpClientFactory) : PageModel
 
     }
 
-    public sealed record LoginRequest
-    {
-        public string UserName { get; set; } = string.Empty;
-        public string Password { get; set; } = string.Empty;
-    }
 
 
-    public async Task<string?> LoginAsync(LoginRequest payload, CancellationToken cancellationToken = default)
+
+    public async Task<LoginResponse?> LoginAsync(LoginCommand payload, CancellationToken cancellationToken = default)
     {
         var httpClient = _httpClientFactory.CreateClient("ApiClient");
 
@@ -56,7 +58,7 @@ public class LoginModel(IHttpClientFactory httpClientFactory) : PageModel
             return null;
         }
 
-        var result = await response.Content.ReadFromJsonAsync<string>(cancellationToken: cancellationToken);
+        var result = await response.Content.ReadFromJsonAsync<LoginResponse>(cancellationToken: cancellationToken);
         return result;
     }
 }
