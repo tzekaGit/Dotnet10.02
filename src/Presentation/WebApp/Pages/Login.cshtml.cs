@@ -40,7 +40,7 @@ public class LoginModel(IHttpClientFactory httpClientFactory) : PageModel
         }
         //Save the token as HttpCokie
         // Redirect to index page
-        return RedirectToPage("/Index");
+        return RedirectToPage("/Admin");
 
     }
 
