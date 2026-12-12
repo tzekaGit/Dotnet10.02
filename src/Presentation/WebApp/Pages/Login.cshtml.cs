@@ -1,67 +1,87 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using System.ComponentModel.DataAnnotations;
+using System.Net;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using WebApp.Models;
 
 namespace WebApp.Pages;
 
-public sealed record LoginUserCommand(LoginRequest LoginRequest);
 public class LoginModel(IHttpClientFactory httpClientFactory) : PageModel
 {
-    private readonly IHttpClientFactory _httpClientFactory = httpClientFactory;
-    public sealed record LoginCommand(LoginRequest LoginRequest);
-    public sealed record AuthResult(string AccessToken, DateTime ExpiresAt);
+    private sealed record LoginCommand(LoginRequest LoginRequest);
 
     [BindProperty]
-    public string UserName { get; set; } = string.Empty;
+    [Required, EmailAddress]
+    public string Email { get; set; } = string.Empty;
 
     [BindProperty]
+    [Required, DataType(DataType.Password)]
     public string Password { get; set; } = string.Empty;
 
-    public string? Token { get; set; }
     public void OnGet()
     {
     }
 
-    public async Task<IActionResult> OnPost()
+    public async Task<IActionResult> OnPostAsync(string? returnUrl = null, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(UserName) || string.IsNullOrWhiteSpace(Password))
+        if (!ModelState.IsValid)
         {
             return Page();
         }
 
-        var request = new LoginRequest { Email = UserName, Password = Password };
-        var payload = new LoginCommand(request);
+        var httpClient = httpClientFactory.CreateClient("ApiClient");
+        var command = new LoginCommand(new LoginRequest { Email = Email, Password = Password });
 
-        var response = await LoginAsync(payload);
-        if (response is null || string.IsNullOrEmpty(response.AccessToken))
-        {
-            ModelState.AddModelError(string.Empty, "Invalid username or password.");
-            return Page();
-        }
-        //Save the token as HttpCokie
-        // Redirect to index page
-        return RedirectToPage("/Index", new { area = "Admin" });
-
-    }
-
-
-
-
-    public async Task<LoginResponse?> LoginAsync(LoginCommand payload, CancellationToken cancellationToken = default)
-    {
-        var httpClient = _httpClientFactory.CreateClient("ApiClient");
-
-        // If BaseAddress is "https://localhost:5001/api/", "Users/Login" resolves to ".../api/Users/Login"
-        // Use "/Users/Login" if the route is at the host root
-        using HttpResponseMessage response = await httpClient.PostAsJsonAsync("http://localhost:5000/api/Users/Login", payload, cancellationToken);
+        // Relative to the client's BaseAddress, so no leading slash
+        using var response = await httpClient.PostAsJsonAsync("Users/Login", command, cancellationToken);
 
         if (!response.IsSuccessStatusCode)
         {
-            return null;
+            ModelState.AddModelError(string.Empty, response.StatusCode switch
+            {
+                HttpStatusCode.Unauthorized or HttpStatusCode.BadRequest => "Invalid email or password.",
+                HttpStatusCode.TooManyRequests => "Too many attempts. Please wait and try again.",
+                _ => "Login is unavailable right now. Please try again later."
+            });
+            return Page();
         }
 
-        var result = await response.Content.ReadFromJsonAsync<LoginResponse>(cancellationToken: cancellationToken);
-        return result;
+        var result = await response.Content.ReadFromJsonAsync<LoginResponse>(cancellationToken);
+        if (string.IsNullOrEmpty(result?.AccessToken))
+        {
+            ModelState.AddModelError(string.Empty, "Login is unavailable right now. Please try again later.");
+            return Page();
+        }
+
+        await SignInAsync(result);
+
+        if (Url.IsLocalUrl(returnUrl))
+        {
+            return LocalRedirect(returnUrl);
+        }
+
+        return result.Roles.Contains(AppRoles.Administrator)
+            ? RedirectToPage("/Index", new { area = "Admin" })
+            : RedirectToPage("/Index", new { area = "" });
+    }
+
+    private Task SignInAsync(LoginResponse login)
+    {
+        var claims = new List<Claim> { new(ClaimTypes.Name, Email) };
+        claims.AddRange(login.Roles.Select(role => new Claim(ClaimTypes.Role, role)));
+
+        var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
+
+        // The cookie is encrypted and expires together with the API token
+        var properties = new AuthenticationProperties { ExpiresUtc = login.ExpiresAt, AllowRefresh = false };
+        properties.StoreTokens([new AuthenticationToken { Name = "access_token", Value = login.AccessToken! }]);
+
+        return HttpContext.SignInAsync(
+            CookieAuthenticationDefaults.AuthenticationScheme,
+            new ClaimsPrincipal(identity),
+            properties);
     }
 }
-
