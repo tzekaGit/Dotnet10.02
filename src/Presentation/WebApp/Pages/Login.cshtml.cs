@@ -33,12 +33,14 @@ public class LoginModel(IHttpClientFactory httpClientFactory) : PageModel
         var payload = new LoginCommand(request);
 
         var response = await LoginAsync(payload);
-        // Validate credentials here, then redirect (PRG pattern)
-        if (response != null)
+        if (response is null || string.IsNullOrEmpty(response.AccessToken))
         {
-            return RedirectToPage("/Index");
+            ModelState.AddModelError(string.Empty, "Invalid username or password.");
+            return Page();
         }
-        return Page();
+        //Save the token as HttpCokie
+        // Redirect to index page
+        return RedirectToPage("/Index");
 
     }
 
