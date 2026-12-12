@@ -1,0 +1,1388 @@
+From 10481e404395ae82b6e1c51b9df0d2e3a424b38d Mon Sep 17 00:00:00 2001
+From: claude <claude@example.invalid>
+Date: Mon, 7 Dec 2026 06:00:07 +0000
+Subject: [PATCH 1/3] Harden API: fallback auth policy, enable rate limiter,
+ safe error handler, validated JWT secret
+
+---
+ src/Api/Endpoints/TodoItems.cs                |  3 +-
+ src/Api/Endpoints/Users.cs                    |  6 +-
+ .../UseGlobalExceptionHandling.cs             | 68 +++++--------------
+ src/Api/Program.cs                            |  9 +--
+ src/Api/appsettings.Development.json          |  5 ++
+ src/Api/appsettings.json                      |  6 +-
+ src/Security/DependencyInjection.cs           | 26 ++++++-
+ src/ServiceDefaults/Extensions.cs             |  4 +-
+ 8 files changed, 57 insertions(+), 70 deletions(-)
+
+diff --git a/src/Api/Endpoints/TodoItems.cs b/src/Api/Endpoints/TodoItems.cs
+index b3b16ca..cc6834f 100644
+--- a/src/Api/Endpoints/TodoItems.cs
++++ b/src/Api/Endpoints/TodoItems.cs
+@@ -13,8 +13,7 @@ public class TodoItems : EndpointGroupBase
+     public override void Map(RouteGroupBuilder groupBuilder)
+     {
+         groupBuilder.MapGet(GetTodoItemsWithPagination)
+-                    // .RequireAuthorization("AdninPolicy")
+-                    .ValidateRequest<GetTodoItemsWithPaginationQuery>(); // <-- policy name here
++                    .ValidateRequest<GetTodoItemsWithPaginationQuery>();
+         groupBuilder.MapPost(CreateTodoItem).RequireAuthorization();
+         groupBuilder.MapPut(UpdateTodoItem, "{id}").RequireAuthorization();
+ 
+diff --git a/src/Api/Endpoints/Users.cs b/src/Api/Endpoints/Users.cs
+index 6fbf28d..440a9f1 100644
+--- a/src/Api/Endpoints/Users.cs
++++ b/src/Api/Endpoints/Users.cs
+@@ -22,10 +22,10 @@ public class Users : EndpointGroupBase
+ 
+         groupBuilder.MapPost(CreateUser, "Create").RequireAuthorization(Policies.ManageUsers);
+         groupBuilder.MapPut(UpdateUser, "Update/{id}").RequireAuthorization(Policies.ManageUsers);
+-        groupBuilder.MapPut(UpdateUserDetail, "UpdateDetail/{id}").RequireAuthorization();
++        groupBuilder.MapPut(UpdateUserDetail, "UpdateDetail/{id}").RequireAuthorization(Policies.ManageUsers);
+         groupBuilder.MapDelete(DeleteUser, "Delete/{id}").RequireAuthorization(Policies.ManageUsers);
+-        groupBuilder.MapPost(LoginUser, "Login");
+-        groupBuilder.MapPost(RegisterUser, "Register");
++        groupBuilder.MapPost(LoginUser, "Login").AllowAnonymous();
++        groupBuilder.MapPost(RegisterUser, "Register").AllowAnonymous();
+     }
+ 
+ 
+diff --git a/src/Api/Infrastructure/UseGlobalExceptionHandling.cs b/src/Api/Infrastructure/UseGlobalExceptionHandling.cs
+index ba7db2a..488e574 100644
+--- a/src/Api/Infrastructure/UseGlobalExceptionHandling.cs
++++ b/src/Api/Infrastructure/UseGlobalExceptionHandling.cs
+@@ -20,58 +20,26 @@ public static class ExceptionHandlingExtensions
+             AllowStatusCode404Response = true,
+             ExceptionHandler = async context =>
+             {
+-                var exception = context.Features
+-                    .Get<IExceptionHandlerFeature>()?.Error;
++                var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
++                var isDevelopment = context.RequestServices.GetRequiredService<IHostEnvironment>().IsDevelopment();
+ 
+-                context.Response.ContentType = "application/json";
+-
+-                int status = 200;
+-                var errors = new List<string> { $"An unexpected error occurred, {exception?.Message}" };
+-
+-                switch (exception)
++                // Only expected, intentionally-worded exceptions expose their message.
++                // Anything else is logged by the framework and returned as a generic 500 outside Development.
++                var (status, description) = exception switch
+                 {
+-                    case AlreadyExistsException ex:
+-                        status = StatusCodes.Status409Conflict;
+-                        errors = new List<string> { ex.Message };
+-                        break;
+-
+-                    case NotFoundException ex:
+-                        status = StatusCodes.Status404NotFound;
+-                        errors = new List<string> { ex.Message };
+-                        break;
+-                    default:
+-                        var message = new List<Message>();
+-                        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+-                        message.Add(new Message
+-                        {
+-                            Description = exception?.Message ?? "",
+-                            Type = MessageType.Error
+-                        });
+-                        var result = new Result<int>
+-                        {
+-                            Status = (HttpStatusCode)status,
+-                            Success = false,
+-                            Messages = message
+-                        };
+-                        await context.Response.WriteAsJsonAsync(result);
+-                        break;
+-                }
+-
+-                //context.Response.StatusCode = status;
+-                //var message = new List<Message>();
+-
+-                //message.Add(new Message
+-                //{
+-                //    Description = "User registration was successfull!",
+-                //    Type = MessageType.Error
+-                //});
+-                //var result = new Result<int>
+-                //{
+-                //    Status = (HttpStatusCode)status,
+-                //    Success = false,
+-                //    Messages = message
+-                //};
+-                //await context.Response.WriteAsJsonAsync(result);
++                    AlreadyExistsException ex => (StatusCodes.Status409Conflict, ex.Message),
++                    NotFoundException ex => (StatusCodes.Status404NotFound, ex.Message),
++                    _ => (StatusCodes.Status500InternalServerError,
++                          isDevelopment ? exception?.Message ?? string.Empty : "An unexpected error occurred.")
++                };
++
++                context.Response.StatusCode = status;
++                await context.Response.WriteAsJsonAsync(new Result<int>
++                {
++                    Status = (HttpStatusCode)status,
++                    Success = false,
++                    Messages = [new Message { Description = description, Type = MessageType.Error }]
++                });
+             }
+         });
+ 
+diff --git a/src/Api/Program.cs b/src/Api/Program.cs
+index 0291e15..35cf4bc 100644
+--- a/src/Api/Program.cs
++++ b/src/Api/Program.cs
+@@ -35,6 +35,7 @@ builder.Services.AddRateLimiter(options =>
+         opt.QueueLimit = 0;
+         opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+     });
++    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+ });
+ 
+ builder.Services.AddDistributedCache(settings);
+@@ -79,13 +80,9 @@ if (!app.Environment.IsProduction())
+         await next();
+     });
+ }
+-var configuration = new ConfigurationBuilder()
+-    .AddJsonFile("appsettings.json")
+-    .AddEnvironmentVariables()
+-    .Build();
+-
+-app.Map("/", () => Results.Redirect("/api"));
++app.Map("/", () => Results.Redirect("/api")).AllowAnonymous();
+ 
++app.UseRateLimiter(); // without this, [EnableRateLimiting] attributes are ignored
+ app.UseAuthentication();
+ app.UseAuthorization();
+ 
+diff --git a/src/Api/appsettings.Development.json b/src/Api/appsettings.Development.json
+index 84308c9..5e0ae4d 100644
+--- a/src/Api/appsettings.Development.json
++++ b/src/Api/appsettings.Development.json
+@@ -1,4 +1,9 @@
+ {
++  "Authentication": {
++    "JwtSettings": {
++      "Secret": "DEV-ONLY-public-key-never-use-outside-development-0001"
++    }
++  },
+   "Logging": {
+     "LogLevel": {
+       "Default": "Information",
+diff --git a/src/Api/appsettings.json b/src/Api/appsettings.json
+index b7543d6..57785cf 100644
+--- a/src/Api/appsettings.json
++++ b/src/Api/appsettings.json
+@@ -4,9 +4,7 @@
+     "LogLevel": {
+       "Default": "Information",
+       "Microsoft": "Warning",
+-      "Microsoft.Hosting.Lifetime": "Information",
+-      "Microsoft.AspNetCore.Authentication": "Trace",
+-      "Microsoft.AspNetCore.Authorization": "Trace"
++      "Microsoft.Hosting.Lifetime": "Information"
+     }
+   },
+   "AllowedHosts": "*",
+@@ -21,7 +19,7 @@
+     "Mode": "Bearer", // "None", "Basic", "Bearer"
+     "TokenMode": "SharedJwt", // "SharedJwt", "OpenId", "Azure", "OAuth"
+     "JwtSettings": {
+-      "Secret": "THIS_IS_A_VERY_SECURE_SECRET_KEY_256_BITS",
++      "Secret": "", // required: set via user-secrets or Authentication__JwtSettings__Secret (>= 32 bytes)
+       "Issuer": "YourApp",
+       "Audience": "YourAppUsers",
+       "ExpiryMinutes": 60
+diff --git a/src/Security/DependencyInjection.cs b/src/Security/DependencyInjection.cs
+index 0a032c5..ee40ff1 100644
+--- a/src/Security/DependencyInjection.cs
++++ b/src/Security/DependencyInjection.cs
+@@ -5,6 +5,7 @@ using Dotnet10.Domain.Enums;
+ using Dotnet10.Security.Identity;
+ using Microsoft.AspNetCore.Authentication;
+ using Microsoft.AspNetCore.Authentication.JwtBearer;
++using Microsoft.AspNetCore.Authorization;
+ using Microsoft.AspNetCore.Identity;
+ using Microsoft.Extensions.Configuration;
+ using Microsoft.Extensions.DependencyInjection;
+@@ -31,16 +32,20 @@ public static class DependencyInjection
+         builder.Services.AddTransient<ICredentialVerifier<BasicCredential>, BasicCredentialVerifier>();
+ 
+ 
++        var authMode = builder.Configuration.GetValue<AuthMode>("Authentication:Mode");
++
+         builder.Services.AddAuthorization(options =>
+         {
++            // Secure by default: every endpoint requires an authenticated user unless it opts out with AllowAnonymous().
++            if (authMode != AuthMode.None)
++                options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
++
+             options.AddPolicy(Policies.CanPurge, policy => policy.RequireRole(Roles.Administrator)); // deliberately role-only, no scope exists for this yet
+             options.AddPolicy(Policies.ViewUsers, p => p.RequireClaim("scope", "read"));
+             options.AddPolicy(Policies.ManageUsers, p => p.RequireClaim("scope", "write"));
+             options.AddPolicy(Policies.DeleteUsers, p => p.RequireClaim("scope", "delete"));
+         });
+ 
+-        var authMode = builder.Configuration.GetValue<AuthMode>("Authentication:Mode");
+-
+         switch (authMode)
+         {
+             case AuthMode.Bearer:
+@@ -66,7 +71,7 @@ public static class DependencyInjection
+                                 //comming from appSettings.Json
+                                 ValidIssuer = builder.Configuration["Authentication:JwtSettings:Issuer"],
+                                 ValidAudience = builder.Configuration["Authentication:JwtSettings:Audience"],
+-                                IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(builder.Configuration["Authentication:JwtSettings:Secret"]!))
++                                IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(GetJwtSecret(builder)))
+                             };
+                             break;
+ 
+@@ -96,4 +101,19 @@ public static class DependencyInjection
+         builder.Services.AddAuthorization();
+ 
+     }
++
++    private static string GetJwtSecret(IHostApplicationBuilder builder)
++    {
++        var secret = builder.Configuration["Authentication:JwtSettings:Secret"];
++
++        if (string.IsNullOrWhiteSpace(secret) || Encoding.UTF8.GetByteCount(secret) < 32)
++            throw new InvalidOperationException(
++                "Authentication:JwtSettings:Secret must be a random value of at least 32 bytes. " +
++                "Set it with 'dotnet user-secrets' or the Authentication__JwtSettings__Secret environment variable.");
++
++        if (!builder.Environment.IsDevelopment() && secret.StartsWith("DEV-ONLY", StringComparison.Ordinal))
++            throw new InvalidOperationException("The development JWT secret must not be used outside the Development environment.");
++
++        return secret;
++    }
+ }
+diff --git a/src/ServiceDefaults/Extensions.cs b/src/ServiceDefaults/Extensions.cs
+index 90e213a..ba7b05f 100644
+--- a/src/ServiceDefaults/Extensions.cs
++++ b/src/ServiceDefaults/Extensions.cs
+@@ -104,13 +104,13 @@ public static class Extensions
+         if (app.Environment.IsDevelopment())
+         {
+             // All health checks must pass for app to be considered ready to accept traffic after starting
+-            app.MapHealthChecks("/health");
++            app.MapHealthChecks("/health").AllowAnonymous();
+ 
+             // Only health checks tagged with the "live" tag must pass for app to be considered alive
+             app.MapHealthChecks("/alive", new HealthCheckOptions
+             {
+                 Predicate = r => r.Tags.Contains("live")
+-            });
++            }).AllowAnonymous();
+         }
+ 
+         return app;
+-- 
+2.43.0
+
+
+From f54879428551ec570ca6d87824a0fc99ba62daea Mon Sep 17 00:00:00 2001
+From: claude <claude@example.invalid>
+Date: Mon, 7 Dec 2026 06:00:28 +0000
+Subject: [PATCH 2/3] Repo hygiene: LICENSE, CI, README, remove dead files, fix
+ Docker/AppHost leftovers
+
+---
+ .github/workflows/ci.yml                      |  31 ++
+ LICENSE                                       |  22 ++
+ README.md                                     | 333 ++++--------------
+ Test.json                                     |   0
+ patches/02.02-fix-vulnerable-packages.patch   |  59 ----
+ patches/fix-paths-and-packages.patch          | 241 -------------
+ src/Api/dockerFile.dev                        |   4 +-
+ src/AppHost/Program.cs                        |   2 +-
+ .../Common/Cache/DistributedCacheConfig.cs    |   2 +-
+ src/DataAccess/CleanArchitectureDbContext.cs  | 203 -----------
+ src/DataAccess/DataAccess.csproj              |   4 -
+ tests/Application.FunctionalTests/test.json   |   5 -
+ 12 files changed, 121 insertions(+), 785 deletions(-)
+ create mode 100644 .github/workflows/ci.yml
+ create mode 100644 LICENSE
+ delete mode 100644 Test.json
+ delete mode 100644 patches/02.02-fix-vulnerable-packages.patch
+ delete mode 100644 patches/fix-paths-and-packages.patch
+ delete mode 100644 src/DataAccess/CleanArchitectureDbContext.cs
+ delete mode 100644 tests/Application.FunctionalTests/test.json
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+new file mode 100644
+index 0000000..4773272
+--- /dev/null
++++ b/.github/workflows/ci.yml
+@@ -0,0 +1,31 @@
++name: CI
++
++on:
++  push:
++    branches: [master, "develop/**"]
++  pull_request:
++
++jobs:
++  build-and-unit-tests:
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-dotnet@v4
++        with:
++          dotnet-version: 10.0.x
++      - run: dotnet restore Dotnet10.02.slnx
++      # Release skips the NSwag post-build step; warnings are errors, so NuGet audit (vulnerable packages) fails the build.
++      - run: dotnet build Dotnet10.02.slnx -c Release --no-restore
++      - run: dotnet test tests/Domain.UnitTests -c Release --no-build
++      - run: dotnet test tests/Application.UnitTests -c Release --no-build
++
++  functional-tests:
++    runs-on: ubuntu-latest
++    # Uses Testcontainers (SQL Server). Remove continue-on-error once this job is consistently green.
++    continue-on-error: true
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-dotnet@v4
++        with:
++          dotnet-version: 10.0.x
++      - run: dotnet test tests/Application.FunctionalTests -c Release
+diff --git a/LICENSE b/LICENSE
+new file mode 100644
+index 0000000..892e2fa
+--- /dev/null
++++ b/LICENSE
+@@ -0,0 +1,22 @@
++MIT License
++
++Copyright (c) 2026 Theo Tzeka
++Copyright (c) 2023 JasonTaylorDev (Clean Architecture Solution Template, on which this project is based)
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
+diff --git a/README.md b/README.md
+index adf6a6b..740aa1d 100644
+--- a/README.md
++++ b/README.md
+@@ -1,307 +1,102 @@
+-﻿# Theo's Clean Blueprint
++# Dotnet10.02 — Clean Architecture starter for .NET 10
+ 
+-A production-grade Clean Architecture solution for **.NET 10**, built on [Jason Taylor's Clean Architecture Template](https://github.com/jasontaylordev/CleanArchitecture) and extended for real-world enterprise deployments.
++A deliberately small starter template: a **.NET 10 Web API** built on
++[Jason Taylor's Clean Architecture template](https://github.com/jasontaylordev/CleanArchitecture),
++with the API separated from a lightweight Razor Pages front end, JWT bearer authentication,
++and .NET Aspire for local orchestration.
+ 
+-> This is not just a starting point — it is a blueprint. Every architectural decision has been made with production deployment, security, and scalability in mind.
++The goal is to ship the essentials and let you add features. It is a starting point, not a finished product —
++see [Status](#status) for what is and isn't included.
+ 
+----
++## What's different from Jason Taylor's template
+ 
+-## What's Different from Jason Taylor's Template
+-
+-Jason Taylor's template is an excellent learning resource and clean starting point. This blueprint extends it with the features teams consistently need when moving from template to production:
+-
+-| Feature | JT Original | Theo's Clean Blueprint |
++| | Original | This template |
+ |---|---|---|
+-| Authentication | ASP.NET Identity UI | Custom JWT + Basic auth, configurable per environment |
+-| Authorization | Role-based (basic) | Policy-based with custom roles and claims |
+-| Caching | None | Distributed cache pipeline (Memory / SQL Server / Redis) |
+-| Orchestration | None | .NET Aspire with native and container modes |
+-| Frontend | Razor Pages / React | Blazor Server + Razor Pages |
+-| Project structure | Single Web project | Multi-project, two-tier enterprise topology |
+-| Configuration | `IConfiguration` | Strongly typed `IConfig` / `AppSettings` with assembly scanning |
+-| API client | None | `ApiClientProxy` with Bearer token and resilience handlers |
+-| OpenAPI | NSwag (build-time) | NSwag (runtime, no spawned processes) |
+-| Deployment topology | Single server | API behind firewall + public Web tier |
+-
+----
+-
+-## Architecture
+-
+-### Clean Architecture Layers
+-
+-```
+-Domain
+-  └── Entities, Value Objects, Enums, Constants
+-
+-Application
+-  └── Use Cases (Commands / Queries via MediatR)
+-  └── Pipeline Behaviours (Validation, Caching, Exception Handling)
+-  └── Interfaces (IAppCache, IConfig, IUser, ...)
+-
+-DataAccess (Infrastructure)
+-  └── EF Core DbContext, Migrations, Repositories
+-
+-Security (Infrastructure)
+-  └── JWT Token Service, Auth Handlers, Password Hasher
+-
+-Api
+-  └── Minimal API Endpoints, DI Composition Root
+-
+-BlazorApp / WebApp
+-  └── Presentation Tier (Blazor Server / Razor Pages)
+-
+-ApiClientProxy
+-  └── Typed HTTP client with auth token handling
+-```
+-
+-### Two-Tier Enterprise Deployment
+-
+-The solution is designed for deployments where the API and Web tiers run on **physically separate servers**:
+-
+-```
+-Internet
+-    │
+-    ▼
+-┌─────────────────────┐
+-│   Web Server        │  BlazorApp / WebApp (public-facing)
+-│   (Public DMZ)      │  ApiClientProxy
+-└─────────────────────┘
+-    │  Internal network only
+-    ▼
+-┌─────────────────────┐
+-│   API Server        │  Api (never directly accessible)
+-│   (Behind Firewall) │  Application + DataAccess + Security
+-└─────────────────────┘
+-    │
+-    ▼
+-┌─────────────────────┐
+-│   Data Layer        │  SQL Server + Redis (optional)
+-└─────────────────────┘
+-```
+-
+-`AppSettings` and `IConfig` are intentionally separate between the `Application` and `WebApp.Common` layers — each tier owns its configuration independently, so a compromised web server has no visibility into API-side secrets.
+-
+----
++| Authentication | ASP.NET Identity UI | JWT bearer tokens issued by the API (`/api/Users/Login`), scope/role based policies |
++| Authorization | Role-based | Secure by default: every endpoint requires a signed-in user unless marked `AllowAnonymous()` |
++| Structure | One web project | Separate `Api` and `Presentation/WebApp` projects |
++| Caching | None | Optional distributed cache pipeline (Memory / SQL Server / Redis) for queries implementing `ICacheableQuery` |
++| Orchestration | None | .NET Aspire `AppHost` |
+ 
+-## Solution Structure
++## Solution structure
+ 
+ ```
+ src/
+-├── AppHost/              .NET Aspire orchestrator (start here)
+-├── ServiceDefaults/      Shared Aspire service defaults (OpenTelemetry, health checks)
+-├── Domain/               Entities, enums, value objects, domain constants
+-├── Application/          MediatR use cases, pipeline behaviours, interfaces
+-├── DataAccess/           EF Core, migrations, ApplicationDbContext
+-├── Security/             JWT, Basic auth, password hashing, policies
+-├── Api/                  Minimal API endpoints, DI composition
+-├── ApiClientProxy/       HTTP client proxy with auth token handling
+-├── BlazorApp/            Blazor Server frontend
+-├── WebApp/               Razor Pages frontend
+-└── WebApp.Common/        Shared contracts, request models, interfaces
+-
+-tests/
+-├── Domain.UnitTests/
+-├── Application.UnitTests/
+-├── Application.FunctionalTests/
+-└── Infrastructure.IntegrationTests/
+-```
+-
+----
+-
+-## Key Features
+-
+-### Configurable Authentication
+-
+-Authentication mode is controlled via `appsettings.json` — no code changes needed between environments:
+-
+-```json
+-{
+-  "Auth": {
+-    "AuthMode": "Bearer",
+-    "BearerTokenMode": "SharedJwt"
+-  }
+-}
+-```
+-
+-Supported modes:
+-- `Bearer` — JWT token authentication (production default)
+-- `Basic` — HTTP Basic authentication (useful for service-to-service or dev)
+-- `None` — no authentication (dev/testing only)
+-
+-### Distributed Caching Pipeline
+-
+-Queries opt into caching by implementing `ICacheableQuery`:
+-
+-```csharp
+-public record GetUsersWithPaginationQuery : ICacheableQuery, IRequest<PaginatedList<UserBriefDto>>
+-{
+-    public string CacheKey => "Users_Paginated";
+-    public TimeSpan? SlidingExpiration => TimeSpan.FromMinutes(10);
+-}
+-```
+-
+-The `CachingBehaviour` MediatR pipeline behaviour handles the rest automatically. Cache backing store is configured in `appsettings.json`:
+-
+-```json
+-{
+-  "DistributedCacheConfig": {
+-    "Enabled": true,
+-    "DistributedCacheType": "Memory"
+-  }
+-}
+-```
+-
+-Supported stores: `Memory`, `SqlServer`, `Redis`.
+-
+-### Strongly Typed Configuration
+-
+-All configuration is strongly typed via `IConfig`. New config classes are discovered automatically via assembly scanning — no manual registration needed:
+-
+-```csharp
+-public class EmailConfig : IConfig
+-{
+-    public bool Enabled { get; protected set; } = false;
+-    public string Host { get; protected set; } = string.Empty;
+-    public int Port { get; protected set; } = 587;
+-}
++├── AppHost/          .NET Aspire orchestrator (start here)
++├── ServiceDefaults/  Shared Aspire defaults (OpenTelemetry, health checks)
++├── Domain/           Entities, enums, value objects, constants
++├── Application/      MediatR use cases, validators, pipeline behaviours
++├── DataAccess/       EF Core DbContext and configurations
++├── Security/         JWT token service, authentication/authorization setup, password hashing
++├── Api/              Minimal API endpoints (composition root)
++└── Presentation/
++    └── WebApp/       Razor Pages front end
++tests/                Domain.UnitTests, Application.UnitTests, Application.FunctionalTests, Infrastructure.IntegrationTests
+ ```
+ 
+-Consumed anywhere via injected `AppSettings`:
+-
+-```csharp
+-var emailConfig = _appSettings.Get<EmailConfig>();
+-```
++## Getting started
+ 
+-### .NET Aspire Orchestration
++Prerequisites: [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), SQL Server (local or container),
++and optionally Docker Desktop.
+ 
+-The `AppHost` project supports two modes, controlled by the `useContainers` flag in `AppHost/Program.cs`:
++1. **Connection string.** The API reads `ConnectionStrings:dbConn-{API_ENV}`; `API_ENV` is `DEV` in the supplied launch profile.
++   Add it with user secrets (or your own config source):
+ 
+-- **Native mode** (default) — runs projects directly, fastest for daily development
+-- **Container mode** — builds and runs Docker images, closest to production
++   ```bash
++   dotnet user-secrets init --project src/AppHost
++   dotnet user-secrets set "ConnectionStrings:dbConn-DEV" "Server=localhost;Database=Dotnet10;Trusted_Connection=True;TrustServerCertificate=True" --project src/AppHost
++   ```
+ 
+----
++2. **JWT secret.** In `Development` the API uses a public, clearly-labelled development key from
++   `appsettings.Development.json`. In any other environment the API refuses to start until you provide your own
++   random value of at least 32 bytes, for example through the environment variable
++   `Authentication__JwtSettings__Secret`.
+ 
+-## Getting Started
++3. **Run.** Always start the `AppHost` project (it supplies service discovery and connection strings):
+ 
+-### Prerequisites
++   ```bash
++   cd src/AppHost
++   dotnet run
++   ```
+ 
+-- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
+-- [.NET Aspire workload](https://learn.microsoft.com/en-us/dotnet/aspire/fundamentals/setup-tooling)
+-- SQL Server (local or via connection string)
+-- Docker Desktop (optional, for container mode)
++   The Aspire dashboard lists the running services; the API root redirects to its Swagger UI (`/api`) in non-production environments.
+ 
+-Install the Aspire workload if not already installed:
++## Authentication
+ 
+-```bash
+-dotnet workload install aspire
+-```
+-
+-### Running the Solution
+-
+-> **Important:** Always use `AppHost` as the startup project. Running `Api`, `BlazorApp`, or `WebApp` directly will fail — they depend on Aspire for service discovery, connection strings, and environment variables.
+-
+-**Via Visual Studio:**
+-1. Set `AppHost` as the startup project
+-2. Press `F5`
+-
+-**Via CLI:**
+-```bash
+-cd src/AppHost
+-dotnet run
+-```
+-
+-The Aspire dashboard will open automatically and show all running services with their URLs, logs, and telemetry.
+-
+-### Connection Strings
+-
+-Add your SQL Server connection string to `appsettings.json` or user secrets:
++Configured in `src/Api/appsettings.json`:
+ 
+ ```json
+-{
+-  "ConnectionStrings": {
+-    "GRAMOS2022Db-DEV": "Server=localhost;Database=CleanBlueprint;Trusted_Connection=True;"
+-  }
+-}
+-```
+-
+-### Database Migrations
+-
+-```bash
+-cd src/DataAccess
+-dotnet ef database update
++"Authentication": { "Mode": "Bearer", "TokenMode": "SharedJwt" }
+ ```
+ 
+----
++- `POST /api/Users/Login` and `POST /api/Users/Register` are anonymous and rate limited (login: 5 attempts/minute).
++- Everything else needs a bearer token. Endpoints can additionally require a policy, e.g.
++  `.RequireAuthorization(Policies.ManageUsers)`; policies are defined in `Security/DependencyInjection.cs` and map to
++  `scope` claims carried in the token.
++- Only `Bearer` mode with a shared signing key is complete. `Basic` and `OAuth` modes are stubs/extension points.
+ 
+-## Code Scaffolding
++## Adding a feature
+ 
+-The solution supports the `ca-usecase` scaffolding tool from JT's template to generate new commands and queries in the Application layer.
+-
+-Create a new command:
+-
+-```bash
+-dotnet new ca-usecase --name CreateProduct --feature-name Products --usecase-type command --return-type int
+-```
+-
+-Create a new query:
+-
+-```bash
+-dotnet new ca-usecase --name GetProducts --feature-name Products --usecase-type query --return-type ProductsVm
+-```
+-
+-If the template is not installed:
+-
+-```bash
+-dotnet new install Clean.Architecture.Solution.Template::10.0.0-preview
+-```
+-
+----
++Add a command or query under `src/Application`, a validator if needed, then a small endpoint class in
++`src/Api/Endpoints` deriving from `EndpointGroupBase` (endpoint groups are discovered automatically).
++`TodoItems` / `TodoLists` are the reference implementation.
+ 
+ ## Testing
+ 
+-The solution includes unit, integration, and functional tests.
+-
+ ```bash
+ dotnet test
+ ```
+ 
+-Test projects use NUnit, Shouldly, Moq, Respawn, and Testcontainers for SQL Server integration tests.
+-
+----
+-
+-## Technology Stack
+-
+-| Concern | Library / Tool |
+-|---|---|
+-| Framework | .NET 10 |
+-| Orchestration | .NET Aspire 9 |
+-| ORM | Entity Framework Core 10 |
+-| Database | SQL Server |
+-| Mediator | MediatR 14 |
+-| Validation | FluentValidation 12 |
+-| Mapping | AutoMapper 16 |
+-| API Docs | NSwag 14 |
+-| Caching | IDistributedCache (Memory / SQL / Redis) |
+-| Auth | JWT Bearer + custom Basic auth |
+-| Observability | OpenTelemetry (traces, metrics, logs) |
+-| Frontend | Blazor Server + Razor Pages |
+-| Package Management | Central Package Management (`Directory.Packages.props`) |
+-| Code Style | EditorConfig |
+-
+----
+-
+-## Code Style & Formatting
+-
+-The solution includes [EditorConfig](https://editorconfig.org/) support to maintain consistent coding styles across editors and IDEs. The `.editorconfig` file at the root defines the formatting rules for the solution.
+-
+----
+-
+-## Credits
++Test projects use NUnit, Shouldly, Moq, Respawn and Testcontainers (SQL Server); the functional tests need Docker.
+ 
+-Built on [Jason Taylor's Clean Architecture Template](https://github.com/jasontaylordev/CleanArchitecture) (v10.0.0-preview). Extended by **Theo Tzeka** with production enterprise patterns.
++## Status
+ 
+----
++- Included: API, authentication/authorization, validation, caching option, Aspire orchestration, tests for the Todo sample.
++- **Not yet included:** EF Core migrations / database seeding (you must create the schema yourself for now) and a web UI
++  that signs users in and calls the API — the `WebApp` project is currently a bare shell.
++- Dependency licensing: `MediatR` and `AutoMapper` are dual-licensed (a free Community edition exists for small
++  organisations; production use above that needs a license key). Check their terms before deploying commercially.
+ 
+ ## License
+ 
+-This project is licensed under the MIT License.
++[MIT](LICENSE). Based on Jason Taylor's Clean Architecture Solution Template (also MIT).
+diff --git a/Test.json b/Test.json
+deleted file mode 100644
+index e69de29..0000000
+diff --git a/patches/02.02-fix-vulnerable-packages.patch b/patches/02.02-fix-vulnerable-packages.patch
+deleted file mode 100644
+index 11a0b17..0000000
+--- a/patches/02.02-fix-vulnerable-packages.patch
++++ /dev/null
+@@ -1,59 +0,0 @@
+-From e3b30407224fa00d11c5ff8b8907aa7ab533f3da Mon Sep 17 00:00:00 2001
+-From: claude <claude@example.invalid>
+-Date: Mon, 7 Dec 2026 05:42:47 +0000
+-Subject: [PATCH] Patch Aspire SDK, pin SSH.NET/MessagePack, bump AutoMapper
+- for audit advisories
+-
+----
+- Directory.Packages.props   | 4 +++-
+- src/AppHost/AppHost.csproj | 7 ++++---
+- 2 files changed, 7 insertions(+), 4 deletions(-)
+-
+-diff --git a/Directory.Packages.props b/Directory.Packages.props
+-index 3888a00..23b5b82 100644
+---- a/Directory.Packages.props
+-+++ b/Directory.Packages.props
+-@@ -10,13 +10,15 @@
+-   <ItemGroup>
+-     <PackageVersion Include="Ardalis.GuardClauses" Version="5.0.0" />
+-     <PackageVersion Include="Aspire.Microsoft.EntityFrameworkCore.SqlServer" Version="13.2.4" />
+--    <PackageVersion Include="AutoMapper" Version="16.1.1" />
+-+    <PackageVersion Include="AutoMapper" Version="16.3.0" />
+-     <PackageVersion Include="Azure.Extensions.AspNetCore.Configuration.Secrets" Version="1.4.0" />
+-     <PackageVersion Include="Azure.Identity" Version="1.21.0" />
+-     <PackageVersion Include="coverlet.collector" Version="6.0.4" />
+-     <PackageVersion Include="FluentValidation.DependencyInjectionExtensions" Version="12.1.0" />
+-     <PackageVersion Include="MediatR" Version="14.1.0" />
+-     <PackageVersion Include="MediatR.Contracts" Version="2.0.1" />
+-+    <PackageVersion Include="MessagePack" Version="3.1.8" />
+-+    <PackageVersion Include="SSH.NET" Version="2026.0.0" />
+-     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="$(AspnetVersion)" />
+-     <PackageVersion Include="Microsoft.AspNetCore.Authorization" Version="$(AspnetVersion)" />
+-     <PackageVersion Include="Microsoft.AspNetCore.Diagnostics.EntityFrameworkCore" Version="$(AspnetVersion)" />
+-diff --git a/src/AppHost/AppHost.csproj b/src/AppHost/AppHost.csproj
+-index 8b02500..17cf62b 100644
+---- a/src/AppHost/AppHost.csproj
+-+++ b/src/AppHost/AppHost.csproj
+-@@ -1,6 +1,6 @@
+- ﻿<Project Sdk="Microsoft.NET.Sdk">
+- 
+--  <Sdk Name="Aspire.AppHost.Sdk" Version="13.0.0" />
+-+  <Sdk Name="Aspire.AppHost.Sdk" Version="13.6.5" />
+- 
+-   <PropertyGroup>
+-     <OutputType>Exe</OutputType>
+-@@ -11,8 +11,9 @@
+-   </PropertyGroup>
+- 
+-   <ItemGroup>
+--
+--
+-+    <!-- Pins for vulnerable transitive deps of Aspire.Hosting; remove once Aspire ships fixed versions -->
+-+    <PackageReference Include="MessagePack" />
+-+    <PackageReference Include="SSH.NET" />
+-   </ItemGroup>
+- 
+-   <ItemGroup>
+--- 
+-2.43.0
+-
+diff --git a/patches/fix-paths-and-packages.patch b/patches/fix-paths-and-packages.patch
+deleted file mode 100644
+index a9e657a..0000000
+--- a/patches/fix-paths-and-packages.patch
++++ /dev/null
+@@ -1,241 +0,0 @@
+-From 0864d06c56d8151b951470086cb28fde8585cdd0 Mon Sep 17 00:00:00 2001
+-From: claude <claude@example.invalid>
+-Date: Mon, 7 Dec 2026 05:28:58 +0000
+-Subject: [PATCH] Fix project paths and trim unused/legacy packages
+-
+----
+- Directory.Packages.props                         | 16 ----------------
+- Dotnet10.02.slnx                                 |  4 ++--
+- src/Api/{API.csproj => Api.csproj}               |  0
+- src/AppHost/AppHost.csproj                       |  6 +-----
+- src/Application/Application.csproj               |  5 -----
+- src/DataAccess/DataAccess.csproj                 |  3 ---
+- src/Domain/Domain.csproj                         |  6 ------
+- src/Security/Security.csproj                     |  7 ++++---
+- .../Application.UnitTests.csproj                 |  1 -
+- tests/Domain.UnitTests/Domain.UnitTests.csproj   |  1 -
+- 10 files changed, 7 insertions(+), 42 deletions(-)
+- rename src/Api/{API.csproj => Api.csproj} (100%)
+-
+-diff --git a/Directory.Packages.props b/Directory.Packages.props
+-index fe59f23..3888a00 100644
+---- a/Directory.Packages.props
+-+++ b/Directory.Packages.props
+-@@ -14,26 +14,15 @@
+-     <PackageVersion Include="Azure.Extensions.AspNetCore.Configuration.Secrets" Version="1.4.0" />
+-     <PackageVersion Include="Azure.Identity" Version="1.21.0" />
+-     <PackageVersion Include="coverlet.collector" Version="6.0.4" />
+--    <PackageVersion Include="FluentValidation.AspNetCore" Version="11.3.1" />
+-     <PackageVersion Include="FluentValidation.DependencyInjectionExtensions" Version="12.1.0" />
+-     <PackageVersion Include="MediatR" Version="14.1.0" />
+-     <PackageVersion Include="MediatR.Contracts" Version="2.0.1" />
+--    <PackageVersion Include="MessagePack" Version="3.1.8" />
+--    <PackageVersion Include="Microsoft.AspNetCore.Authentication" Version="2.3.0" />
+-     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="$(AspnetVersion)" />
+-     <PackageVersion Include="Microsoft.AspNetCore.Authorization" Version="$(AspnetVersion)" />
+--    <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly" Version="$(AspnetVersion)" />
+--    <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="$(AspnetVersion)" />
+-     <PackageVersion Include="Microsoft.AspNetCore.Diagnostics.EntityFrameworkCore" Version="$(AspnetVersion)" />
+--    <PackageVersion Include="Microsoft.AspNetCore.Http" Version="2.3.0" />
+-     <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="$(AspnetVersion)" />
+--    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation" Version="$(AspnetVersion)" />
+-     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="$(AspnetVersion)" />
+-     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="$(AspnetVersion)" />
+--    <PackageVersion Include="Microsoft.AspNetCore.Identity.UI" Version="$(AspnetVersion)" />
+--    <PackageVersion Include="Microsoft.Build.Tasks.Core" Version="17.14.28" />
+--    <PackageVersion Include="Microsoft.Build.Utilities.Core" Version="17.14.28" />
+--    <PackageVersion Include="Microsoft.Data.SqlClient" Version="5.2.2" />
+-     <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="$(EfcoreVersion)" />
+-     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="$(EfcoreVersion)" />
+-     <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="$(EfcoreVersion)" />
+-@@ -50,15 +39,12 @@
+-     <PackageVersion Include="Microsoft.Extensions.Http" Version="$(MicrosoftExtensionsVersion)" />
+-     <PackageVersion Include="Microsoft.Extensions.Identity.Core" Version="$(MicrosoftExtensionsVersion)" />
+-     <PackageVersion Include="Microsoft.Extensions.Logging" Version="$(MicrosoftExtensionsVersion)" />
+--    <PackageVersion Include="Microsoft.IdentityModel.Protocols" Version="8.0.1" />
+--    <PackageVersion Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.0.1" />
+-     <PackageVersion Include="Microsoft.IdentityModel.Tokens" Version="8.15.0" />
+-     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
+-     <PackageVersion Include="Microsoft.OpenApi" Version="2.11.0" />
+-     <PackageVersion Include="Microsoft.VisualStudio.Azure.Containers.Tools.Targets" Version="1.24.1-preview.1" />
+-     <PackageVersion Include="Moq" Version="4.20.72" />
+-     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
+--    <PackageVersion Include="Newtonsoft.Json.Bson" Version="1.0.3" />
+-     <PackageVersion Include="NSwag.AspNetCore" Version="14.6.2" />
+-     <PackageVersion Include="NSwag.MSBuild" Version="14.6.2" />
+-     <PackageVersion Include="nunit" Version="4.4.0" />
+-@@ -66,7 +52,6 @@
+-     <PackageVersion Include="NUnit3TestAdapter" Version="5.2.0" />
+-     <PackageVersion Include="Respawn" Version="6.2.1" />
+-     <PackageVersion Include="Shouldly" Version="4.3.0" />
+--    <PackageVersion Include="System.Configuration.ConfigurationManager" Version="9.0.0" />
+-     <PackageVersion Include="System.IdentityModel.Tokens.Jwt" Version="8.15.0" />
+-     <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="$(MsExtensionsVersion)" />
+-     <PackageVersion Include="Microsoft.Extensions.ServiceDiscovery" Version="$(MsExtensionsVersion)" />
+-@@ -76,7 +61,6 @@
+-     <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.15.1" />
+-     <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.15.1" />
+-     <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="$(EfcoreVersion)" />
+--    <PackageVersion Include="System.Security.Cryptography.Xml" Version="10.0.10" />
+-     <PackageVersion Include="Testcontainers.MsSql" Version="4.8.1" />
+-     <PackageVersion Include="Microsoft.Extensions.Caching.Memory" Version="$(MicrosoftExtensionsVersion)" />
+-   </ItemGroup>
+-diff --git a/Dotnet10.02.slnx b/Dotnet10.02.slnx
+-index c75bcf7..13b534a 100644
+---- a/Dotnet10.02.slnx
+-+++ b/Dotnet10.02.slnx
+-@@ -1,6 +1,6 @@
+- <Solution>
+-   <Folder Name="/Api/">
+--    <Project Path="src/API/Api.csproj" />
+-+    <Project Path="src/Api/Api.csproj" />
+-   </Folder>
+-   <Folder Name="/Core/">
+-     <Project Path="src/Application/Application.csproj" />
+-@@ -15,7 +15,7 @@
+-     <Project Path="src/ServiceDefaults/ServiceDefaults.csproj" />
+-   </Folder>
+-   <Folder Name="/Presentation/">
+--    <Project Path="WebApp/WebApp.csproj" />
+-+    <Project Path="src/Presentation/WebApp/WebApp.csproj" />
+-   </Folder>
+-   <Folder Name="/Test/">
+-     <Project Path="tests/Application.FunctionalTests/Application.FunctionalTests.csproj" />
+-diff --git a/src/Api/API.csproj b/src/Api/Api.csproj
+-similarity index 100%
+-rename from src/Api/API.csproj
+-rename to src/Api/Api.csproj
+-diff --git a/src/AppHost/AppHost.csproj b/src/AppHost/AppHost.csproj
+-index e4558ef..8b02500 100644
+---- a/src/AppHost/AppHost.csproj
+-+++ b/src/AppHost/AppHost.csproj
+-@@ -12,15 +12,11 @@
+- 
+-   <ItemGroup>
+- 
+--    <PackageReference Include="MessagePack" />
+- 
+--    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
+--    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" />
+--    <PackageReference Include="System.Security.Cryptography.Xml" />  
+-   </ItemGroup>
+- 
+-   <ItemGroup>
+--    <ProjectReference Include="..\..\WebApp\WebApp.csproj" />
+-+    <ProjectReference Include="..\Presentation\WebApp\WebApp.csproj" />
+-     <ProjectReference Include="..\Api\Api.csproj" />
+-   </ItemGroup>
+- 
+-diff --git a/src/Application/Application.csproj b/src/Application/Application.csproj
+-index b8d4acc..03625c0 100644
+---- a/src/Application/Application.csproj
+-+++ b/src/Application/Application.csproj
+-@@ -16,14 +16,9 @@
+-     <PackageReference Include="AutoMapper" />
+-     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
+-     <PackageReference Include="MediatR" />
+--    <PackageReference Include="Microsoft.AspNetCore.Http" />
+--    <PackageReference Include="Microsoft.Build.Tasks.Core" />
+--    <PackageReference Include="Microsoft.Build.Utilities.Core" />
+-     <PackageReference Include="Microsoft.EntityFrameworkCore" />
+-     <PackageReference Include="Microsoft.Extensions.Hosting" />
+-     <PackageReference Include="Newtonsoft.Json" />
+--    <PackageReference Include="Newtonsoft.Json.Bson" />
+--    <PackageReference Include="System.Security.Cryptography.Xml" />
+-   </ItemGroup>
+- 
+-   <ItemGroup>
+-diff --git a/src/DataAccess/DataAccess.csproj b/src/DataAccess/DataAccess.csproj
+-index bf3a832..8f0cccf 100644
+---- a/src/DataAccess/DataAccess.csproj
+-+++ b/src/DataAccess/DataAccess.csproj
+-@@ -13,16 +13,13 @@
+-   <ItemGroup>
+-     <PackageReference Include="Aspire.Microsoft.EntityFrameworkCore.SqlServer" />
+-     <PackageReference Include="AutoMapper" />
+--    <PackageReference Include="FluentValidation.AspNetCore" />
+-     <PackageReference Include="MediatR" />
+-     <PackageReference Include="Microsoft.EntityFrameworkCore" />
+- 
+-     <PackageReference Include="Microsoft.AspNetCore.Diagnostics.EntityFrameworkCore" />
+-     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
+-     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
+--    <PackageReference Include="Microsoft.Extensions.Caching.Memory" />
+-     <PackageReference Include="Microsoft.Extensions.Identity.Core" />
+--    <PackageReference Include="System.Security.Cryptography.Xml" />
+-   </ItemGroup>
+- 
+-   <ItemGroup>
+-diff --git a/src/Domain/Domain.csproj b/src/Domain/Domain.csproj
+-index b75373f..bef1c33 100644
+---- a/src/Domain/Domain.csproj
+-+++ b/src/Domain/Domain.csproj
+-@@ -8,12 +8,6 @@
+- 
+-   <ItemGroup>
+-     <PackageReference Include="MediatR.Contracts" />
+--    <PackageReference Include="Microsoft.Extensions.Caching.Memory" />
+--    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools">
+--       <PrivateAssets>all</PrivateAssets>
+--       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+--    </PackageReference>
+--    <PackageReference Include="System.Security.Cryptography.Xml" />
+-   </ItemGroup>
+- 
+-   <ItemGroup>
+-diff --git a/src/Security/Security.csproj b/src/Security/Security.csproj
+-index 21b4a00..7c80a58 100644
+---- a/src/Security/Security.csproj
+-+++ b/src/Security/Security.csproj
+-@@ -6,20 +6,21 @@
+-     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+-   </PropertyGroup>
+- 
+-+  <ItemGroup>
+-+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+-+  </ItemGroup>
+-+
+-   <ItemGroup>
+-     <Compile Remove="Identity\IdentityResultExtensions.cs" />
+-   </ItemGroup>
+- 
+- 
+-   <ItemGroup>
+--	  <PackageReference Include="AutoMapper" />
+--	  <PackageReference Include="Microsoft.AspNetCore.Authentication" />
+- 	  <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+-     <PackageReference Include="Microsoft.AspNetCore.Diagnostics.EntityFrameworkCore" />
+-     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
+-     <PackageReference Include="Microsoft.IdentityModel.Tokens" />
+-     <PackageReference Include="System.IdentityModel.Tokens.Jwt" />
+--    <PackageReference Include="System.Security.Cryptography.Xml" />
+- 	</ItemGroup>
+-   
+-   <ItemGroup>
+-diff --git a/tests/Application.UnitTests/Application.UnitTests.csproj b/tests/Application.UnitTests/Application.UnitTests.csproj
+-index 90ad6b4..a18e210 100644
+---- a/tests/Application.UnitTests/Application.UnitTests.csproj
+-+++ b/tests/Application.UnitTests/Application.UnitTests.csproj
+-@@ -21,7 +21,6 @@
+-         </PackageReference>
+-         <PackageReference Include="Moq" />
+-         <PackageReference Include="Shouldly" />
+--        <PackageReference Include="System.Security.Cryptography.Xml" />
+-     </ItemGroup>
+- 
+-     <ItemGroup>
+-diff --git a/tests/Domain.UnitTests/Domain.UnitTests.csproj b/tests/Domain.UnitTests/Domain.UnitTests.csproj
+-index 5ccf685..20eef52 100644
+---- a/tests/Domain.UnitTests/Domain.UnitTests.csproj
+-+++ b/tests/Domain.UnitTests/Domain.UnitTests.csproj
+-@@ -18,7 +18,6 @@
+-           <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+-         </PackageReference>
+-         <PackageReference Include="Shouldly" />
+--        <PackageReference Include="System.Security.Cryptography.Xml" />
+-     </ItemGroup>
+- 
+-     <ItemGroup>
+--- 
+-2.43.0
+-
+diff --git a/src/Api/dockerFile.dev b/src/Api/dockerFile.dev
+index e785df2..e8eddf5 100644
+--- a/src/Api/dockerFile.dev
++++ b/src/Api/dockerFile.dev
+@@ -1,7 +1,7 @@
+ ﻿FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+ 
+ WORKDIR /app
+-COPY ["Dotnet10.slnx", "./"]
++COPY ["Dotnet10.02.slnx", "./"]
+ 
+ # Copy solution-level build files
+ COPY ["Directory.Build.props", "./"]
+@@ -34,4 +34,4 @@ RUN dotnet publish "Api.csproj" -c Release -o /app/publish /p:UseAppHost=false
+ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+ WORKDIR /app
+ COPY --from=build /app/publish .
+-ENTRYPOINT ["dotnet", "Dotnet10.Api.dll"]
+\ No newline at end of file
++ENTRYPOINT ["dotnet", "Dotnet102.Api.dll"]
+\ No newline at end of file
+diff --git a/src/AppHost/Program.cs b/src/AppHost/Program.cs
+index 398d579..d633867 100644
+--- a/src/AppHost/Program.cs
++++ b/src/AppHost/Program.cs
+@@ -22,7 +22,7 @@ if (useContainers)
+     //var baseUrl = identityUrl?.ToString()?.TrimEnd('/');
+     //var tokenEndpoint = baseUrl + "/connect/token";
+ 
+-    builder.AddProject<Projects.WebApp>("blazorapp")
++    builder.AddProject<Projects.WebApp>("webapp")
+            .WithReference(apiContainer.GetEndpoint("http"));
+     // .WithEnvironment("Auth__TokenEndpoint", $"{apiContainer.GetEndpoint("http")}/connect/token");
+ 
+diff --git a/src/Application/Common/Cache/DistributedCacheConfig.cs b/src/Application/Common/Cache/DistributedCacheConfig.cs
+index 09e3ed2..9880ddb 100644
+--- a/src/Application/Common/Cache/DistributedCacheConfig.cs
++++ b/src/Application/Common/Cache/DistributedCacheConfig.cs
+@@ -37,7 +37,7 @@ public partial class DistributedCacheConfig : IConfig
+     /// Gets or sets instance name. Used when distributed cache is enabled and DistributedCacheType property is set as Redis or RedisSynchronizedMemory.
+     /// Useful when one wants to partition a single Redis server for use with multiple apps, e.g. by setting InstanceName to "development" and "production".
+     /// </summary>
+-    public string InstanceName { get; protected set; } = "Gramos";
++    public string InstanceName { get; protected set; } = "Dotnet10";
+ 
+     /// <summary>
+     /// Gets or sets the Redis event publish interval in milliseconds.
+diff --git a/src/DataAccess/CleanArchitectureDbContext.cs b/src/DataAccess/CleanArchitectureDbContext.cs
+deleted file mode 100644
+index 4482ba2..0000000
+--- a/src/DataAccess/CleanArchitectureDbContext.cs
++++ /dev/null
+@@ -1,203 +0,0 @@
+-﻿using System;
+-using System.Collections.Generic;
+-using Microsoft.EntityFrameworkCore;
+-
+-namespace Dotnet10.AppHost.Models.Scaffolded;
+-
+-public partial class CleanArchitectureDbContext : DbContext
+-{
+-    public CleanArchitectureDbContext()
+-    {
+-    }
+-
+-    public CleanArchitectureDbContext(DbContextOptions<CleanArchitectureDbContext> options)
+-        : base(options)
+-    {
+-    }
+-
+-    public virtual DbSet<AspNetRole> AspNetRoles { get; set; }
+-
+-    public virtual DbSet<AspNetRoleClaim> AspNetRoleClaims { get; set; }
+-
+-    public virtual DbSet<AspNetUser> AspNetUsers { get; set; }
+-
+-    public virtual DbSet<AspNetUserClaim> AspNetUserClaims { get; set; }
+-
+-    public virtual DbSet<AspNetUserLogin> AspNetUserLogins { get; set; }
+-
+-    public virtual DbSet<AspNetUserToken> AspNetUserTokens { get; set; }
+-
+-    public virtual DbSet<Role> Roles { get; set; }
+-
+-    public virtual DbSet<RoleClaim> RoleClaims { get; set; }
+-
+-    public virtual DbSet<TodoItem> TodoItems { get; set; }
+-
+-    public virtual DbSet<TodoList> TodoLists { get; set; }
+-
+-    public virtual DbSet<User> Users { get; set; }
+-
+-    public virtual DbSet<UserClaim> UserClaims { get; set; }
+-
+-    public virtual DbSet<UserLogin> UserLogins { get; set; }
+-
+-    public virtual DbSet<UserToken> UserTokens { get; set; }
+-
+-    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+-#warning To protect potentially sensitive information in your connection string, you should move it out of source code. You can avoid scaffolding the connection string by using the Name= syntax to read it from configuration - see https://go.microsoft.com/fwlink/?linkid=2131148. For more guidance on storing connection strings, see https://go.microsoft.com/fwlink/?LinkId=723263.
+-        => optionsBuilder.UseSqlServer("Server=gramos\\sql2022;Database=CleanArchitectureDb;Trusted_Connection=True;TrustServerCertificate=True;");
+-
+-    protected override void OnModelCreating(ModelBuilder modelBuilder)
+-    {
+-        modelBuilder.Entity<AspNetRole>(entity =>
+-        {
+-            entity.HasIndex(e => e.NormalizedName, "RoleNameIndex")
+-                .IsUnique()
+-                .HasFilter("([NormalizedName] IS NOT NULL)");
+-
+-            entity.Property(e => e.Name).HasMaxLength(256);
+-            entity.Property(e => e.NormalizedName).HasMaxLength(256);
+-        });
+-
+-        modelBuilder.Entity<AspNetRoleClaim>(entity =>
+-        {
+-            entity.HasIndex(e => e.RoleId, "IX_AspNetRoleClaims_RoleId");
+-
+-            entity.HasOne(d => d.Role).WithMany(p => p.AspNetRoleClaims).HasForeignKey(d => d.RoleId);
+-        });
+-
+-        modelBuilder.Entity<AspNetUser>(entity =>
+-        {
+-            entity.HasIndex(e => e.NormalizedEmail, "EmailIndex");
+-
+-            entity.HasIndex(e => e.NormalizedUserName, "UserNameIndex")
+-                .IsUnique()
+-                .HasFilter("([NormalizedUserName] IS NOT NULL)");
+-
+-            entity.Property(e => e.Email).HasMaxLength(256);
+-            entity.Property(e => e.NormalizedEmail).HasMaxLength(256);
+-            entity.Property(e => e.NormalizedUserName).HasMaxLength(256);
+-            entity.Property(e => e.UserName).HasMaxLength(256);
+-
+-            entity.HasMany(d => d.Roles).WithMany(p => p.Users)
+-                .UsingEntity<Dictionary<string, object>>(
+-                    "AspNetUserRole",
+-                    r => r.HasOne<AspNetRole>().WithMany().HasForeignKey("RoleId"),
+-                    l => l.HasOne<AspNetUser>().WithMany().HasForeignKey("UserId"),
+-                    j =>
+-                    {
+-                        j.HasKey("UserId", "RoleId");
+-                        j.ToTable("AspNetUserRoles");
+-                        j.HasIndex(new[] { "RoleId" }, "IX_AspNetUserRoles_RoleId");
+-                    });
+-        });
+-
+-        modelBuilder.Entity<AspNetUserClaim>(entity =>
+-        {
+-            entity.HasIndex(e => e.UserId, "IX_AspNetUserClaims_UserId");
+-
+-            entity.HasOne(d => d.User).WithMany(p => p.AspNetUserClaims).HasForeignKey(d => d.UserId);
+-        });
+-
+-        modelBuilder.Entity<AspNetUserLogin>(entity =>
+-        {
+-            entity.HasKey(e => new { e.LoginProvider, e.ProviderKey });
+-
+-            entity.HasIndex(e => e.UserId, "IX_AspNetUserLogins_UserId");
+-
+-            entity.Property(e => e.LoginProvider).HasMaxLength(128);
+-            entity.Property(e => e.ProviderKey).HasMaxLength(128);
+-
+-            entity.HasOne(d => d.User).WithMany(p => p.AspNetUserLogins).HasForeignKey(d => d.UserId);
+-        });
+-
+-        modelBuilder.Entity<AspNetUserToken>(entity =>
+-        {
+-            entity.HasKey(e => new { e.UserId, e.LoginProvider, e.Name });
+-
+-            entity.Property(e => e.LoginProvider).HasMaxLength(128);
+-            entity.Property(e => e.Name).HasMaxLength(128);
+-
+-            entity.HasOne(d => d.User).WithMany(p => p.AspNetUserTokens).HasForeignKey(d => d.UserId);
+-        });
+-
+-        modelBuilder.Entity<Role>(entity =>
+-        {
+-            entity.Property(e => e.Name).HasMaxLength(256);
+-            entity.Property(e => e.NormalizedName).HasMaxLength(256);
+-        });
+-
+-        modelBuilder.Entity<RoleClaim>(entity =>
+-        {
+-            entity.Property(e => e.RoleId).HasMaxLength(450);
+-
+-            entity.HasOne(d => d.Role).WithMany(p => p.RoleClaims).HasForeignKey(d => d.RoleId);
+-        });
+-
+-        modelBuilder.Entity<TodoItem>(entity =>
+-        {
+-            entity.HasIndex(e => e.ListId, "IX_TodoItems_ListId");
+-
+-            entity.Property(e => e.Title).HasMaxLength(200);
+-
+-            entity.HasOne(d => d.List).WithMany(p => p.TodoItems).HasForeignKey(d => d.ListId);
+-        });
+-
+-        modelBuilder.Entity<TodoList>(entity =>
+-        {
+-            entity.Property(e => e.ColourCode).HasColumnName("Colour_Code");
+-            entity.Property(e => e.Title).HasMaxLength(200);
+-        });
+-
+-        modelBuilder.Entity<User>(entity =>
+-        {
+-            entity.Property(e => e.Email).HasMaxLength(256);
+-            entity.Property(e => e.NormalizedEmail).HasMaxLength(256);
+-            entity.Property(e => e.NormalizedUserName).HasMaxLength(256);
+-            entity.Property(e => e.UserName).HasMaxLength(256);
+-
+-            entity.HasMany(d => d.Roles).WithMany(p => p.Users)
+-                .UsingEntity<Dictionary<string, object>>(
+-                    "UserRole",
+-                    r => r.HasOne<Role>().WithMany().HasForeignKey("RoleId"),
+-                    l => l.HasOne<User>().WithMany().HasForeignKey("UserId"),
+-                    j =>
+-                    {
+-                        j.HasKey("UserId", "RoleId");
+-                        j.ToTable("UserRoles");
+-                    });
+-        });
+-
+-        modelBuilder.Entity<UserClaim>(entity =>
+-        {
+-            entity.Property(e => e.UserId).HasMaxLength(450);
+-
+-            entity.HasOne(d => d.User).WithMany(p => p.UserClaims).HasForeignKey(d => d.UserId);
+-        });
+-
+-        modelBuilder.Entity<UserLogin>(entity =>
+-        {
+-            entity.HasKey(e => new { e.LoginProvider, e.ProviderKey });
+-
+-            entity.Property(e => e.LoginProvider).HasMaxLength(128);
+-            entity.Property(e => e.ProviderKey).HasMaxLength(128);
+-            entity.Property(e => e.UserId).HasMaxLength(450);
+-
+-            entity.HasOne(d => d.User).WithMany(p => p.UserLogins).HasForeignKey(d => d.UserId);
+-        });
+-
+-        modelBuilder.Entity<UserToken>(entity =>
+-        {
+-            entity.HasKey(e => new { e.UserId, e.LoginProvider, e.Name });
+-
+-            entity.Property(e => e.LoginProvider).HasMaxLength(128);
+-            entity.Property(e => e.Name).HasMaxLength(128);
+-
+-            entity.HasOne(d => d.User).WithMany(p => p.UserTokens).HasForeignKey(d => d.UserId);
+-        });
+-
+-        OnModelCreatingPartial(modelBuilder);
+-    }
+-
+-    partial void OnModelCreatingPartial(ModelBuilder modelBuilder);
+-}
+diff --git a/src/DataAccess/DataAccess.csproj b/src/DataAccess/DataAccess.csproj
+index bc3b055..29c3c31 100644
+--- a/src/DataAccess/DataAccess.csproj
++++ b/src/DataAccess/DataAccess.csproj
+@@ -6,10 +6,6 @@
+     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+   </PropertyGroup>
+ 
+-  <ItemGroup>
+-    <Compile Remove="CleanArchitectureDbContext.cs" />
+-  </ItemGroup>
+-
+   <ItemGroup>
+     <PackageReference Include="Aspire.Microsoft.EntityFrameworkCore.SqlServer" />
+     <PackageReference Include="AutoMapper" />
+diff --git a/tests/Application.FunctionalTests/test.json b/tests/Application.FunctionalTests/test.json
+deleted file mode 100644
+index 319fa20..0000000
+--- a/tests/Application.FunctionalTests/test.json
++++ /dev/null
+@@ -1,5 +0,0 @@
+-{
+-  //"ConnectionStrings": {
+-  //  //"Dotnet10Db": "Server=gramos\\sql2022;Database=CleanArchitectureDb;Trusted_Connection=True;TrustServerCertificate=True; MultipleActiveResultSets=true"
+-  //}
+-}
+-- 
+2.43.0
+
+
+From 883d7cafa6e578748874f0d3ff31a08333501229 Mon Sep 17 00:00:00 2001
+From: claude <claude@example.invalid>
+Date: Mon, 7 Dec 2026 06:00:41 +0000
+Subject: [PATCH 3/3] Validate JWT secret at startup instead of lazily
+
+---
+ src/Security/DependencyInjection.cs | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/src/Security/DependencyInjection.cs b/src/Security/DependencyInjection.cs
+index ee40ff1..cf5e922 100644
+--- a/src/Security/DependencyInjection.cs
++++ b/src/Security/DependencyInjection.cs
+@@ -51,6 +51,8 @@ public static class DependencyInjection
+             case AuthMode.Bearer:
+                 var bearerTokenMode = builder.Configuration.GetValue<BearerTokenMode>("Authentication:TokenMode");
+                 builder.Services.Configure<JwtSettings>(builder.Configuration.GetSection("Authentication:JwtSettings"));
++                // Validate eagerly so a missing/weak secret stops the app at startup, not on the first request.
++                var jwtSecret = bearerTokenMode == BearerTokenMode.SharedJwt ? GetJwtSecret(builder) : string.Empty;
+ 
+                 builder.Services.AddAuthentication(options =>
+                 {
+@@ -71,7 +73,7 @@ public static class DependencyInjection
+                                 //comming from appSettings.Json
+                                 ValidIssuer = builder.Configuration["Authentication:JwtSettings:Issuer"],
+                                 ValidAudience = builder.Configuration["Authentication:JwtSettings:Audience"],
+-                                IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(GetJwtSecret(builder)))
++                                IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret))
+                             };
+                             break;
+ 
+-- 
+2.43.0
+
