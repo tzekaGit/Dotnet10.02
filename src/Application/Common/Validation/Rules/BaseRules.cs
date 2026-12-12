@@ -97,8 +97,7 @@ public static class FluentValidationExtensions
     /// <typeparam name="T"></typeparam>
     /// <param name="rule"></param>
     /// <returns></returns>
-    public static IRuleBuilderOptions<T, string> ValidEmail<T>(
-        this IRuleBuilder<T, string> rule)
+    public static IRuleBuilderOptions<T, string> ValidEmail<T>(this IRuleBuilder<T, string> rule)
     {
         return rule
             .EmailAddress().WithMessage(ValidationMessages.InvalidEmail);
@@ -111,14 +110,23 @@ public static class FluentValidationExtensions
     /// <param name="ruleBuilder"></param>
     /// <returns></returns>
     public static IRuleBuilderOptions<T, Guid> ValidGuid<T>(
-        this IRuleBuilder<T, Guid> ruleBuilder)
+            this IRuleBuilder<T, Guid> ruleBuilder)
     {
         return ruleBuilder
             .Must(g => g != Guid.Empty)
             .WithMessage(ValidationMessages.InvalidGuid);
     }
+
+    public static IRuleBuilderOptions<T, Guid?> ValidGuid<T>(
+        this IRuleBuilder<T, Guid?> ruleBuilder)
+    {
+        return ruleBuilder
+            .Must(g => !g.HasValue || g.Value != Guid.Empty)
+            .WithMessage(ValidationMessages.InvalidGuid);
+    }
+
     public static IRuleBuilderOptions<T, string> IsNonEmptyGuid<T>(
-    this IRuleBuilder<T, string> rule)
+        this IRuleBuilder<T, string> rule)
     {
         return rule
             .Must(value => Guid.TryParse(value, out var g) && g != Guid.Empty)
@@ -126,3 +134,5 @@ public static class FluentValidationExtensions
     }
 
 }
+
+

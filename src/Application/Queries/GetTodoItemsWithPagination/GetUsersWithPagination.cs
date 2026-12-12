@@ -7,7 +7,7 @@ namespace Dotnet10.Application.Queries.GetTodoItemsWithPagination;
 
 public record GetUsersWithPagination
 {
-    public Guid Id { get; set; }
+    public Guid? Id { get; set; }
     public int PageNumber { get; init; } = 1;
     public int PageSize { get; init; } = 10;
 }
@@ -15,7 +15,7 @@ public record GetUsersWithPagination
 
 public record GetUsersWithPaginationQuery : IRequest<PaginatedList<UserBriefDto>>
 {
-    public Guid Id { get; set; }
+    public Guid? Id { get; set; }
     public int PageNumber { get; init; } = 1;
     public int PageSize { get; init; } = 10;
 }
@@ -38,7 +38,7 @@ public class GetUsersWithPaginationQueryHandler : IRequestHandler<GetUsersWithPa
         QueryValidator.Validate(request);
 
         return await _context.Users
-            .Where(x => x.Id == request.Id)
+            .Where(x => x.Id == request.Id || request.Id == null)
             .OrderBy(x => x.UserName)
             .ProjectTo<UserBriefDto>(_mapper.ConfigurationProvider)
             .PaginatedListAsync(request.PageNumber, request.PageSize, cancellationToken);

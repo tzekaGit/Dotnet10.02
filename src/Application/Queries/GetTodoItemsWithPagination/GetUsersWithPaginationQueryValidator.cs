@@ -7,7 +7,8 @@ public class GetUsersWithPaginationQueryValidator : AbstractValidator<GetUsersWi
     public GetUsersWithPaginationQueryValidator()
     {
         RuleFor(x => x.Id)
-           .ValidGuid();
+           .ValidGuid()
+           .When(x => x.Id.HasValue);
 
         RuleFor(x => x.PageNumber)
             .GreaterThanOrEqualTo(1).WithMessage("PageNumber at least greater than or equal to 1.");
