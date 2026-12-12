@@ -8,15 +8,14 @@
 <p>Use this page to login</p>
 
 <form method="post">
-    <div>
-        <label for="UserName">User Name</label>
-        <input id="UserName" name="UserName" type="text" />
+    <div asp-validation-summary="All" class="text-danger"></div>
+    <div class="mb-2">
+        <label asp-for="Email"></label>
+        <input asp-for="Email" type="email" autocomplete="username" />
     </div>
-    <div>
-        <label for="Password">Password</label>
-        <input id="Password" name="Password" type="password" />
+    <div class="mb-2">
+        <label asp-for="Password"></label>
+        <input asp-for="Password" autocomplete="current-password" />
     </div>
-    <button type="submit">Login</button>
-
-    <div asp-validation-summary="All"></div>
+    <button type="submit" class="btn btn-primary">Login</button>
 </form>
