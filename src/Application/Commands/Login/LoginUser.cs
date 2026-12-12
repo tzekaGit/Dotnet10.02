@@ -1,4 +1,5 @@
-﻿using Dotnet10.Application.Common.Interfaces;
+﻿using Dotnet10.Application.Common.Exceptions;
+using Dotnet10.Application.Common.Interfaces;
 using Dotnet10.Application.Common.Models.RequestModels;
 
 namespace Dotnet10.Application.Commands.Login;
@@ -36,6 +37,10 @@ public sealed class LoginUserCommandHandler : IRequestHandler<LoginUserCommand, 
         {
             // Avoid account enumeration by returning generic error
             throw new UnauthorizedAccessException("Invalid email or password.");
+        }
+        if (user.Roles.Count == 0)
+        {
+            throw new ForbiddenAccessException();
         }
 
         // 1. Check if the user account is currently locked out
