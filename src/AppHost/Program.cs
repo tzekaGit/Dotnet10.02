@@ -30,7 +30,7 @@ if (useContainers)
 else
 {
     dbConnectionString = builder.AddConnectionString($"dbConn-{appEnv}")
-                       ?? throw new Exception($"ASPR: Connection string 'dbConn-IMG' not found.");
+                       ?? throw new Exception($"ASPR: Connection string 'dbConn-{appEnv}' not found.");
     // NATIVE MODE: Best for daily coding (No image build wait!)
     var apiservice = builder.AddProject<Projects.Api>("api")
                            .WithReference(dbConnectionString)
