@@ -15,19 +15,19 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("AdminOnly", policy => policy.RequireRole(AppRoles.Administrator)));
 
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
-    .AddCookie(options =>
-    {
-        options.LoginPath = "/Login";
-        options.AccessDeniedPath = "/AccessDenied";
-        options.Cookie.HttpOnly = true;
-        options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
-        options.Cookie.SameSite = SameSiteMode.Lax;
-    });
+       .AddCookie(options =>
+       {
+           options.LoginPath = "/Login";
+           options.AccessDeniedPath = "/AccessDenied";
+           options.Cookie.HttpOnly = true;
+           options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+           options.Cookie.SameSite = SameSiteMode.Lax;
+       });
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddTransient<AccessTokenHandler>();
 
-builder.Services.AddHttpClient("ApiClient", client =>
+builder.Services.AddHttpClient<HttpClientProxy>((sp, client) =>
 {
     client.BaseAddress = new Uri("http://localhost:5000/api/");
 })

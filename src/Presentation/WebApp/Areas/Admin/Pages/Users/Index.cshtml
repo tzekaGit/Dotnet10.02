@@ -1,9 +1,45 @@
 ﻿@page
-@model Admin.Pages.IndexModel
+@model Admin.Pages.Users.IndexModel
 @{
     ViewData["Title"] = "User List";
 }
 <h1>@ViewData["Title"]</h1>
 
-<p>User List</p>
+
+@if (Model.Users.TotalCount == 0)
+{
+    <p>No users found.</p>
+}
+else
+{
+    <table>
+        <thead>
+            <tr>
+                <th>Id</th>
+                <th>User Name</th>
+                <th>Done</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var user in Model.Users.Items)
+            {
+                <tr>
+                    <td>@user.Id</td>
+                    <td>@user.UserName</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <div>
+        @Html.Raw(Model.Users.PageNumber > 1
+           ? $"<a href=\"{Url.Page("./Index", new { pageNumber = Model.Users.PageNumber - 1 })}\" class=\"btn btn-outline-primary\">Previous</a>"
+           : "<span class=\"btn btn-outline-secondary disabled\" aria-disabled=\"true\">Previous</span>")
+        <span>Page @Model.Users.PageNumber of @Model.Users.TotalPages</span>
+
+        @Html.Raw(Model.Users.PageNumber < Model.Users.TotalPages
+             ? $"<a href=\"{Url.Page("./Index", new { pageNumber = Model.Users.PageNumber + 1 })}\" class=\"btn btn-outline-primary\">Next</a>"
+             : "<span class=\"btn btn-outline-secondary disabled\" aria-disabled=\"true\">Next</span>")
+
+    </div>
+}
 

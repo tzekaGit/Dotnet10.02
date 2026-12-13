@@ -6,10 +6,11 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using WebApp.Models;
+using WebApp.Services;
 
 namespace WebApp.Pages;
 
-public class LoginModel(IHttpClientFactory httpClientFactory) : PageModel
+public class LoginModel(HttpClientProxy api) : PageModel
 {
     private sealed record LoginCommand(LoginRequest LoginRequest);
 
@@ -24,6 +25,7 @@ public class LoginModel(IHttpClientFactory httpClientFactory) : PageModel
     public void OnGet()
     {
     }
+    public LoginResponse? result { get; private set; }
 
     public async Task<IActionResult> OnPostAsync(string? returnUrl = null, CancellationToken cancellationToken = default)
     {
@@ -32,40 +34,44 @@ public class LoginModel(IHttpClientFactory httpClientFactory) : PageModel
             return Page();
         }
 
-        var httpClient = httpClientFactory.CreateClient("ApiClient");
         var command = new LoginCommand(new LoginRequest { Email = Email, Password = Password });
 
-        // Relative to the client's BaseAddress, so no leading slash
-        using var response = await httpClient.PostAsJsonAsync("Users/Login", command, cancellationToken);
-
-        if (!response.IsSuccessStatusCode)
+        try
         {
-            ModelState.AddModelError(string.Empty, response.StatusCode switch
+            result = await api.PostAsync<LoginCommand, LoginResponse>("Users/Login", command, cancellationToken);
+
+            if (string.IsNullOrEmpty(result?.AccessToken))
+            {
+                ModelState.AddModelError(string.Empty, "Login is unavailable right now. Please try again later.");
+                return Page();
+            }
+
+            await SignInAsync(result);
+
+            if (Url.IsLocalUrl(returnUrl))
+            {
+                return LocalRedirect(returnUrl);
+            }
+
+            return result.Roles.Contains(AppRoles.Administrator)
+                ? RedirectToPage("/Index", new { area = "Admin" })
+                : RedirectToPage("/Index", new { area = "" });
+
+        }
+        catch (HttpRequestException ex)
+        {
+            ModelState.AddModelError(string.Empty, ex.StatusCode switch
             {
                 HttpStatusCode.Unauthorized or HttpStatusCode.BadRequest => "Invalid email or password.",
+                HttpStatusCode.Forbidden => "Your account has no role assigned yet. Contact an administrator.",
                 HttpStatusCode.TooManyRequests => "Too many attempts. Please wait and try again.",
                 _ => "Login is unavailable right now. Please try again later."
+
             });
+
             return Page();
         }
 
-        var result = await response.Content.ReadFromJsonAsync<LoginResponse>(cancellationToken);
-        if (string.IsNullOrEmpty(result?.AccessToken))
-        {
-            ModelState.AddModelError(string.Empty, "Login is unavailable right now. Please try again later.");
-            return Page();
-        }
-
-        await SignInAsync(result);
-
-        if (Url.IsLocalUrl(returnUrl))
-        {
-            return LocalRedirect(returnUrl);
-        }
-
-        return result.Roles.Contains(AppRoles.Administrator)
-            ? RedirectToPage("/Index", new { area = "Admin" })
-            : RedirectToPage("/Index", new { area = "" });
     }
 
     private Task SignInAsync(LoginResponse login)

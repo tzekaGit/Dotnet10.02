@@ -1078,8 +1078,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "format": "guid",
-            "nullable": true
+            "format": "guid"
           },
           "userName": {
             "type": "string"
