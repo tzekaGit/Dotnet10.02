@@ -5,7 +5,7 @@
 }
 <h1>@ViewData["Title"]</h1>
 
-
+<div asp-validation-summary="All" class="text-danger"></div>
 @if (Model.Users.TotalCount == 0)
 {
     <p>No users found.</p>
@@ -17,7 +17,7 @@ else
             <tr>
                 <th>Id</th>
                 <th>User Name</th>
-                <th>Done</th>
+                <th>Edit</th>
             </tr>
         </thead>
         <tbody>

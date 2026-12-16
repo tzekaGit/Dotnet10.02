@@ -6,6 +6,7 @@ using Dotnet10.Application.Common.Models;
 using Dotnet10.Application.Common.Models.BriefDto;
 using Dotnet10.Application.Queries.GetTodoItemsWithPagination;
 using Dotnet10.Domain.Constants;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -56,6 +57,7 @@ public class Users : EndpointGroupBase
         return TypedResults.NoContent();
     }
 
+    [Authorize(Policy = "DeleteUsers")]
     public async Task<NoContent> DeleteUser(ISender sender, string id)
     {
         await sender.Send(new DeleteUserCommand(id));

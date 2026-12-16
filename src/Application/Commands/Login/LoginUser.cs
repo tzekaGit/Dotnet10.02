@@ -1,6 +1,7 @@
 ﻿using Dotnet10.Application.Common.Exceptions;
 using Dotnet10.Application.Common.Interfaces;
 using Dotnet10.Application.Common.Models.RequestModels;
+using Dotnet10.Domain.Entities;
 
 namespace Dotnet10.Application.Commands.Login;
 
@@ -29,19 +30,17 @@ public sealed class LoginUserCommandHandler : IRequestHandler<LoginUserCommand, 
 
     public async Task<AuthenticationResult> Handle(LoginUserCommand request, CancellationToken cancellationToken)
     {
-        var user = await _context.Users
+        User? user = await _context.Users
                                  .Include(u => u.Roles)
                                  .SingleOrDefaultAsync(u => u.Email == request.LoginRequest.Email, cancellationToken);
+
 
         if (user is null)
         {
             // Avoid account enumeration by returning generic error
             throw new UnauthorizedAccessException("Invalid email or password.");
         }
-        if (user.Roles.Count == 0)
-        {
-            throw new ForbiddenAccessException();
-        }
+
 
         // 1. Check if the user account is currently locked out
         if (user.LockoutEnabled && user.LockoutEnd.HasValue && user.LockoutEnd.Value > DateTimeOffset.UtcNow)
@@ -71,12 +70,19 @@ public sealed class LoginUserCommandHandler : IRequestHandler<LoginUserCommand, 
             throw new UnauthorizedAccessException("Invalid email or password.");
         }
 
+
         // 4. Handle Successful Login - Reset Lockout Counters
         if (user.AccessFailedCount > 0 || user.LockoutEnd.HasValue)
         {
             user.AccessFailedCount = 0;
             user.LockoutEnd = null;
             await _context.SaveChangesAsync(cancellationToken);
+        }
+
+
+        if (user.Roles.Count == 0)
+        {
+            throw new ForbiddenAccessException();
         }
 
         // 5. Build Token Claims
