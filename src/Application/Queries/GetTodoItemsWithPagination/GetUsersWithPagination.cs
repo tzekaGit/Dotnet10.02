@@ -38,9 +38,9 @@ public class GetUsersWithPaginationQueryHandler : IRequestHandler<GetUsersWithPa
         QueryValidator.Validate(request);
 
         return await _context.Users
-            .Where(x => request.Id == null || x.Id == request.Id)
-            .OrderBy(x => x.UserName)
-            .ProjectTo<UserBriefDto>(_mapper.ConfigurationProvider)
-            .PaginatedListAsync(request.PageNumber, request.PageSize, cancellationToken);
+                             .Where(x => request.Id == null || x.Id == request.Id)
+                             .OrderBy(x => x.UserName)
+                             .ProjectTo<UserBriefDto>(_mapper.ConfigurationProvider)
+                             .PaginatedListAsync(request.PageNumber, request.PageSize, cancellationToken);
     }
 }

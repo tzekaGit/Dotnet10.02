@@ -3,7 +3,7 @@ using Dotnet10.Domain.Events;
 
 namespace Dotnet10.Application.Commands.Delete;
 
-public record DeleteUserCommand(string Id) : IRequest;
+public record DeleteUserCommand(Guid Id) : IRequest;
 
 public class DeleteUserCommandHandler : IRequestHandler<DeleteUserCommand>
 {

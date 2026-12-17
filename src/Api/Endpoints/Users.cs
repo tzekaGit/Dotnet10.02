@@ -6,6 +6,7 @@ using Dotnet10.Application.Common.Models;
 using Dotnet10.Application.Common.Models.BriefDto;
 using Dotnet10.Application.Queries.GetTodoItemsWithPagination;
 using Dotnet10.Domain.Constants;
+using Dotnet10.Domain.Entities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.RateLimiting;
@@ -21,6 +22,11 @@ public class Users : EndpointGroupBase
                     .RequireAuthorization(Policies.ViewUsers)
                     .ValidateRequest<GetUsersWithPaginationQuery>();
 
+        groupBuilder.MapGet(GetUserRolessWithPagination, "{id}/roles")
+                    .RequireAuthorization(Policies.ViewUsers)
+                    .ValidateRequest<GetUserRolesWithPaginationQuery>();
+
+
         groupBuilder.MapPost(CreateUser, "Create").RequireAuthorization(Policies.ManageUsers);
         groupBuilder.MapPut(UpdateUser, "Update/{id}").RequireAuthorization(Policies.ManageUsers);
         groupBuilder.MapPut(UpdateUserDetail, "UpdateDetail/{id}").RequireAuthorization(Policies.ManageUsers);
@@ -32,6 +38,12 @@ public class Users : EndpointGroupBase
 
 
     public async Task<Ok<PaginatedList<UserBriefDto>>> GetUsersWithPagination(ISender sender, [AsParameters] GetUsersWithPaginationQuery query)
+    {
+        var result = await sender.Send(query);
+        return TypedResults.Ok(result);
+    }
+
+    public async Task<Ok<PaginatedList<UserRole>>> GetUserRolessWithPagination(ISender sender, [AsParameters] GetUserRolesWithPaginationQuery query)
     {
         var result = await sender.Send(query);
         return TypedResults.Ok(result);
@@ -58,7 +70,7 @@ public class Users : EndpointGroupBase
     }
 
     [Authorize(Policy = "DeleteUsers")]
-    public async Task<NoContent> DeleteUser(ISender sender, string id)
+    public async Task<NoContent> DeleteUser(ISender sender, Guid id)
     {
         await sender.Send(new DeleteUserCommand(id));
         return TypedResults.NoContent();

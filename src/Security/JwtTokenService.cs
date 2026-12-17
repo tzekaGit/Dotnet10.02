@@ -17,27 +17,18 @@ public sealed class JwtTokenService : ITokenService
         _settings = settings.Value;
     }
 
-    public Application.Commands.Login.AuthenticationResult CreateToken(User user, List<RoleClaim> roleClaims)
+    public Application.Commands.Login.AuthenticationResult CreateToken(User user, IReadOnlyList<string> scopes)
     {
         var claims = new List<Claim>
         {
             new Claim(sysJwt.JwtRegisteredClaimNames.Sub, user.Id.ToString()),
             new Claim(sysJwt.JwtRegisteredClaimNames.Email, user.Email ?? ""),
-            new Claim("auth_scheme", "Basic")
+            new Claim("auth_scheme", "Bearer")
         };
 
-        var scopes = roleClaims
-                    .Where(c => c.ClaimType == "scope" && c.ClaimValue != null)
-                    .Select(c => c.ClaimValue!)
-                    .Distinct()
-                    .ToList();
-
         var roleNames = user.Roles?.Select(r => r.Name).ToList() ?? new List<string>();
-        if (roleNames.Any())
-            claims.AddRange(roleNames.Select(r => new Claim(ClaimTypes.Role, r)));
-
-        if (scopes.Any())
-            claims.AddRange(scopes.Select(s => new Claim("scope", s)));
+        claims.AddRange(roleNames.Select(r => new Claim(ClaimTypes.Role, r)));
+        claims.AddRange(scopes.Select(s => new Claim("scope", s)));
 
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_settings.Secret));
         var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);

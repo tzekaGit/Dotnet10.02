@@ -32,7 +32,7 @@ public partial class User : BaseGuidEntity
     public int AccessFailedCount { get; set; }
 
     public virtual ICollection<UserClaim> UserClaims { get; set; } = new List<UserClaim>();
-
+    public virtual ICollection<UserRole> UserRoles { get; set; } = new List<UserRole>();
     public virtual ICollection<UserLogin> UserLogins { get; set; } = new List<UserLogin>();
 
     public virtual ICollection<UserToken> UserTokens { get; set; } = new List<UserToken>();

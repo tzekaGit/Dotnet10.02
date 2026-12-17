@@ -10,5 +10,5 @@ public interface ITokenService
     /// </summary>
     /// <param name="user">User entity</param>
     /// <returns>Token result containing token string and expiration</returns>
-    AuthenticationResult CreateToken(User user, List<RoleClaim> scopes);
+    AuthenticationResult CreateToken(User user, IReadOnlyList<string> scopes);
 }

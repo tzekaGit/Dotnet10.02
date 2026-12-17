@@ -13,6 +13,7 @@ public interface IApplicationDbContext
     DbSet<RoleClaim> RoleClaims { get; set; }
 
     DbSet<User> Users { get; set; }
+    DbSet<UserRole> UserRoles { get; set; }
     DbSet<UserClaim> UserClaims { get; set; }
     DbSet<UserLogin> UserLogins { get; set; }
     DbSet<UserToken> UserTokens { get; set; }

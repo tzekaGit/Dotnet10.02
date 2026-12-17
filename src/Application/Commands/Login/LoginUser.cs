@@ -1,4 +1,5 @@
-﻿using Dotnet10.Application.Common.Exceptions;
+﻿using AutoMapper.Internal;
+using Dotnet10.Application.Common.Exceptions;
 using Dotnet10.Application.Common.Interfaces;
 using Dotnet10.Application.Common.Models.RequestModels;
 using Dotnet10.Domain.Entities;
@@ -88,12 +89,27 @@ public sealed class LoginUserCommandHandler : IRequestHandler<LoginUserCommand, 
         // 5. Build Token Claims
         var roles = user.Roles;
         var roleClaims = await _context.RoleClaims
-                                       .Where(rl => roles.Select(r => r.Id).Contains(rl.RoleId))
-                                       .ToListAsync(cancellationToken);
+                                    .Where(rl => roles.Select(r => r.Id).Contains(rl.RoleId))
+                                    .ToListAsync(cancellationToken);
 
+        var userClaims = await _context.UserClaims
+                                    .Where(cl => cl.UserId == user.Id)
+                                    .ToListAsync(cancellationToken);
 
         var roleNames = user.Roles.Select(r => r.Name).ToList();
-        var scopeValues = roleClaims.Where(c => c.ClaimType == "scope").Select(c => c.ClaimValue!).Distinct().ToList();
-        return _tokenService.CreateToken(user, roleClaims) with { Roles = roleNames, Scopes = scopeValues };
+
+        var userScopes = userClaims.Where(c => c.ClaimType == "scope")
+                                    .Select(c => c.ClaimValue!)
+                                    .Distinct()
+                                    .ToList();
+
+        var roleScopes = roleClaims.Where(c => c.ClaimType == "scope")
+                                    .Select(c => c.ClaimValue!)
+                                    .Distinct()
+                                    .ToList();
+
+        var scopes = userScopes.Concat(roleScopes).Distinct().ToList();
+
+        return _tokenService.CreateToken(user, scopes);
     }
 }

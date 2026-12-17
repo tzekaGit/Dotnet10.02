@@ -1,5 +1,4 @@
 ﻿using Dotnet10.Domain.Entities;
-using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 
 namespace Dotnet10.DataAccess;
 
@@ -19,12 +18,13 @@ public partial class ApplicationDbContext : DbContext, IApplicationDbContext
 
     public virtual DbSet<RoleClaim> RoleClaims { get; set; }
     public virtual DbSet<User> Users { get; set; }
-
+    public virtual DbSet<UserRole> UserRoles { get; set; }
     public virtual DbSet<UserClaim> UserClaims { get; set; }
 
     public virtual DbSet<UserLogin> UserLogins { get; set; }
 
     public virtual DbSet<UserToken> UserTokens { get; set; }
+
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -76,6 +76,13 @@ public partial class ApplicationDbContext : DbContext, IApplicationDbContext
             entity.HasIndex(e => e.UserId, "IX_UserClaims_UserId");
 
             entity.HasOne(d => d.User).WithMany(p => p.UserClaims).HasForeignKey(d => d.UserId);
+        });
+
+        modelBuilder.Entity<UserRole>(entity =>
+        {
+            entity.HasIndex(e => e.UserId, "IX_UserRoles_UserId");
+            entity.HasIndex(e => e.RoleId, "IX_UserRoles_RoleId");
+            entity.HasOne(d => d.User).WithMany(p => p.UserRoles).HasForeignKey(d => d.UserId);
         });
 
         modelBuilder.Entity<UserLogin>(entity =>
