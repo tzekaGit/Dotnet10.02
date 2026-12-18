@@ -88,7 +88,7 @@ public partial class Testing
 
         if (result.Succeeded)
         {
-            _userId = user.Id;
+            _userId = Guid.Parse(user.Id);
             _roles = roles.ToList();
             return _userId;
         }

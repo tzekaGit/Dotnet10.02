@@ -45,30 +45,18 @@ public partial class ApplicationDbContext : DbContext, IApplicationDbContext
             entity.HasOne(d => d.Role).WithMany(p => p.RoleClaims).HasForeignKey(d => d.RoleId);
         });
 
-        modelBuilder.Entity<User>(entity =>
-        {
-            entity.Property(e => e.Email).HasMaxLength(256);
-            entity.Property(e => e.NormalizedEmail).HasMaxLength(256);
-            entity.Property(e => e.NormalizedUserName).HasMaxLength(256);
-            entity.Property(e => e.UserName).HasMaxLength(256);
-        });
+        modelBuilder.Entity<User>()
+            .HasMany(u => u.Roles).WithMany(r => r.Users)
+            .UsingEntity<UserRole>(
+                j => j.HasOne(ur => ur.Role).WithMany(r => r.UserRoles).HasForeignKey(ur => ur.RoleId),
+                j => j.HasOne(ur => ur.User).WithMany(u => u.UserRoles).HasForeignKey(ur => ur.UserId),
+                j =>
+                {
+                    j.ToTable("UserRoles");
+                    j.HasKey(ur => new { ur.UserId, ur.RoleId });
+                    j.HasIndex(ur => ur.RoleId, "IX_UserRoles_RoleId");
+                });
 
-        modelBuilder.Entity<UserRole>(entity =>
-        {
-            entity.ToTable("UserRoles");
-            entity.HasKey(e => new { e.UserId, e.RoleId });
-
-            entity.HasIndex(e => e.UserId, "IX_UserRoles_UserId");
-            entity.HasIndex(e => e.RoleId, "IX_UserRoles_RoleId");
-
-            entity.HasOne(d => d.User)
-                .WithMany(p => p.UserRoles)
-                .HasForeignKey(d => d.UserId);
-
-            entity.HasOne(d => d.Role)
-                .WithMany(p => p.UserRoles)
-                .HasForeignKey(d => d.RoleId);
-        });
 
         modelBuilder.Entity<UserClaim>(entity =>
         {
@@ -77,15 +65,13 @@ public partial class ApplicationDbContext : DbContext, IApplicationDbContext
             entity.HasOne(d => d.User).WithMany(p => p.UserClaims).HasForeignKey(d => d.UserId);
         });
 
-
         modelBuilder.Entity<UserLogin>(entity =>
         {
             entity.HasKey(e => new { e.LoginProvider, e.ProviderKey });
 
-            entity.HasIndex(e => e.UserId, "IX_UserLogins_UserId");
-
             entity.Property(e => e.LoginProvider).HasMaxLength(128);
             entity.Property(e => e.ProviderKey).HasMaxLength(128);
+            entity.Property(e => e.UserId).HasMaxLength(450);
 
             entity.HasOne(d => d.User).WithMany(p => p.UserLogins).HasForeignKey(d => d.UserId);
         });
@@ -126,18 +112,6 @@ public partial class ApplicationDbContext : DbContext, IApplicationDbContext
 
 
 
-
-
-        modelBuilder.Entity<UserLogin>(entity =>
-        {
-            entity.HasKey(e => new { e.LoginProvider, e.ProviderKey });
-
-            entity.Property(e => e.LoginProvider).HasMaxLength(128);
-            entity.Property(e => e.ProviderKey).HasMaxLength(128);
-            entity.Property(e => e.UserId).HasMaxLength(450);
-
-            entity.HasOne(d => d.User).WithMany(p => p.UserLogins).HasForeignKey(d => d.UserId);
-        });
 
 
 
